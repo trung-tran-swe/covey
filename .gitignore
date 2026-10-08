@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+/.idea/inspectionProfiles/profiles_settings.xml
+/.idea/.gitignore
+/.idea/covey.iml
+/.idea/modules.xml
+/.idea/vcs.xml
+/.vscode/settings.json
