@@ -1,0 +1,33 @@
+[model]
+# Model size: tiny, base, small, medium, large-v3
+size = "large-v3"
+# Device: auto, cpu, cuda
+device = "auto"
+# Compute type: auto, float16, int8_float16, int8
+compute_type = "auto"
+
+[output]
+# Default export format: txt, json, srt
+default_format = "json"
+
+[audio]
+# Target sample rate in Hz
+sample_rate = 16000
+# VAD filter to remove silence before transcription
+vad_filter = true
+
+[transcription]
+# Language code or "auto" for auto-detection
+language = "auto"
+# Beam size for transcription (larger = slower but more accurate)
+beam_size = 5
+
+[llm]
+base_url = "http://localhost:8888/v1"
+model = "gemma-4-12B-it-GGUF"
+
+[llm.summary_prompts]
+"Topical outline" = "Create a topical outline of the transcript. Group the discussion into clear topics, and under each topic list the key points, decisions, and conclusions that were reached."
+Timeline = "Create a chronological timeline of the meeting. List the main events, topics, and decisions in the order they occurred, with a short description and the approximate time for each entry."
+"Meeting notes" = "Write concise meeting notes from the transcript. Include the key topics discussed, decisions made, action items with owners where identifiable, and any open questions or follow-ups."
+"Lecture notes" = "Write detailed lecture notes from the transcript. Capture the main concepts, definitions, examples, and the structure of the presentation so the notes can be studied on their own."

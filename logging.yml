@@ -1,0 +1,45 @@
+# Logging configuration for Covey.
+#
+# Format: Python's logging.config.dictConfig schema, loaded by
+# covey.config.logging_setup.configure_logging() at startup.
+#
+# This file lives next to config.toml / .env and is resolved relative to the
+# current working directory (covey.sh runs from the project root).
+#
+# Levels: CRITICAL, ERROR, WARNING, INFO, DEBUG, NOTSET
+# This file is the single source of truth for logging — no env-var overrides.
+version: 1
+
+# Keep loggers created before configure_logging() runs (e.g. `logging.getLogger(__name__)`
+# at module import time) enabled.
+disable_existing_loggers: false
+
+formatters:
+  console:
+    format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    datefmt: "%H:%M:%S"
+  file:
+    format: "%(asctime)s [%(levelname)s] %(name)s (%(filename)s:%(lineno)d): %(message)s"
+    datefmt: "%Y-%m-%d %H:%M:%S"
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    level: INFO
+    formatter: console
+    stream: ext://sys.stderr
+  file:
+    class: logging.FileHandler
+    level: DEBUG
+    formatter: file
+    filename: logs/covey.log
+    encoding: utf-8
+    mode: a
+
+loggers:
+  covey:
+    level: INFO
+    handlers:
+      - console
+      - file
+    propagate: false

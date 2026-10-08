@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "covey"
+version = "0.1.0"
+description = "Meeting transcription and speaker diarization desktop app"
+requires-python = ">=3.10"
+dependencies = [
+    "pyside6>=6.6",
+    "faster-whisper>=1.0",
+    "numpy>=1.24",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+    "pyyaml>=6.0",
+    "tomli>=2.0; python_version < '3.11'",
+    "tomlkit>=0.13",
+]
+
+[project.optional-dependencies]
+diarization = [
+    "pyannote.audio>=3.1",
+    "torch>=2.0",
+    "scipy>=1.10",
+]
+dev = [
+    "pytest>=7",
+    "pytest-qt>=4.2",
+    "pytest-mock>=3.12",
+    "ruff>=0.3",
+    "black>=24",
+    "mypy>=1.8",
+]
+
+[project.scripts]
+covey = "covey.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+covey = ["gui/*.qss"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: tests that download real models (opt-in)",
+    "gui: tests requiring Qt event loop",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+
+[tool.black]
+target-version = ["py310"]
+line-length = 100
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+ignore_missing_imports = true
+warn_unused_ignores = false
+disallow_subclassing_any = false
+
+[[tool.mypy.overrides]]
+module = ["PySide6", "PySide6.*", "faster_whisper", "faster_whisper.*", "numpy", "numpy.*"]
+ignore_errors = true

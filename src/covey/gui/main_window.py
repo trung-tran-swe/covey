@@ -1,0 +1,763 @@
+"""Main window — the primary GUI for Covey."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, QThread, QTimer
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStatusBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from covey import __version__
+from covey.config import Settings
+from covey.core import SegmentData, TranscriptionResult, format_timestamp
+from covey.core.pipeline import PipelineSignals, PipelineWorker
+from covey.formatters.base import Formatter
+from covey.formatters.json import JsonFormatter
+from covey.formatters.srt import SrtFormatter
+from covey.formatters.text import TxtFormatter
+from covey.gui.dialogs import RenameSpeakerDialog, SettingsDialog, SummarizeDialog
+from covey.gui.file_association import (
+    AUDIO_EXTENSIONS,
+    TRANSCRIPT_EXTENSIONS,
+    find_sibling,
+)
+from covey.gui.widgets import AudioPlayer, ProgressPanel, TranscriptView
+
+
+class MainWindow(QMainWindow):
+    """Main application window."""
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self.current_result: TranscriptionResult | None = None
+        self._summarize_dialog: SummarizeDialog | None = None
+
+        self._worker: PipelineWorker | None = None
+        self._worker_thread: QThread | None = None
+        self._audio_player = AudioPlayer(self)
+        self._audio_player.playback_finished.connect(self._on_playback_finished)
+        self._playing = False
+
+        self._file_path: str | None = None
+        self._transcription_path: str | None = None
+
+        self._speaker_label: QLabel | None = None
+        self._speaker_combo: QComboBox | None = None
+
+        self._playback_poll_timer = QTimer(self)
+        self._playback_poll_timer.setInterval(200)
+        self._playback_poll_timer.timeout.connect(self._poll_playback_position)
+        self._highlighted_row: int | None = None
+
+        # Progress reporting (surfaced through the status bar).
+        self._current_stage: str = ""
+        self._diarization_skipped = False
+
+        self._setup_ui()
+        self._setup_menu()
+        self.setWindowTitle("Covey")
+        self._restore_geometry()
+
+    # ------------------------------------------------------------------
+    # UI setup
+    # ------------------------------------------------------------------
+
+    def _setup_ui(self) -> None:
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QVBoxLayout(central)
+        main_layout.setSpacing(8)
+
+        # --- Action bar (Start / Stop  ...  Format / Export) ---
+        action_layout = QHBoxLayout()
+
+        # self._start_btn = QPushButton("▶ Start")
+        self._start_btn = QPushButton("Start")
+        self._start_btn.setObjectName("startButton")
+        self._start_btn.clicked.connect(self._on_start)
+        action_layout.addWidget(self._start_btn)
+        self._start_btn.setEnabled(False)  # disabled until an audio file is selected
+
+        # self._stop_btn = QPushButton("⏹ Stop")
+        self._stop_btn = QPushButton("Stop")
+        self._stop_btn.setObjectName("stopButton")
+        self._stop_btn.clicked.connect(self._on_stop)
+        self._stop_btn.setEnabled(False)
+        action_layout.addWidget(self._stop_btn)
+
+        # --- Speaker filter (shown only for diarized transcripts) ---
+        action_layout.addStretch()
+        self._speaker_label = QLabel("Speakers:")
+        action_layout.addWidget(self._speaker_label)
+        self._speaker_combo = QComboBox()
+        self._speaker_combo.addItem("All")
+        self._speaker_combo.currentTextChanged.connect(self._on_speaker_filter_changed)
+        action_layout.addWidget(self._speaker_combo)
+        self._speaker_label.setVisible(False)
+        self._speaker_combo.setVisible(False)
+
+        action_layout.addStretch()
+
+        action_layout.addWidget(QLabel("Format:"))
+        self._format_combo = QComboBox()
+        self._format_combo.addItems(["json", "srt", "txt"])
+        default = self.settings.default_format
+        self._format_combo.setCurrentText(default if default in {"json", "srt", "txt"} else "json")
+        action_layout.addWidget(self._format_combo)
+
+        self._export_btn = QPushButton("Export")
+        self._export_btn.setObjectName("exportButton")
+        self._export_btn.clicked.connect(self._on_export)
+        self._export_btn.setEnabled(False)
+        action_layout.addWidget(self._export_btn)
+
+        main_layout.addLayout(action_layout)
+
+        # --- Transcript view ---
+        self._transcript_view = TranscriptView()
+        self._transcript_view.segment_clicked.connect(self._on_segment_clicked)
+        self._transcript_view.speaker_clicked.connect(self._on_speaker_clicked)
+        main_layout.addWidget(self._transcript_view, 1)
+
+        # --- Progress panel ---
+        self._progress_panel = ProgressPanel()
+        main_layout.addWidget(self._progress_panel)
+
+        # --- Status bar ---
+        self._status_bar = QStatusBar()
+        self.setStatusBar(self._status_bar)
+        self._status_bar.showMessage("Ready")
+
+        # Permanent right-side labels: opened file, model, device
+        self._file_name_label = QLabel()
+        self._file_name_label.setObjectName("badgeLabel")
+        self._file_name_label.setVisible(False)
+        self._model_label = QLabel()
+        self._model_label.setObjectName("badgeLabel")
+        self._device_label = QLabel()
+        self._device_label.setObjectName("badgeLabel")
+        self._status_bar.addPermanentWidget(self._file_name_label)
+        self._status_bar.addPermanentWidget(self._model_label)
+        self._status_bar.addPermanentWidget(self._device_label)
+        self._update_badges(self.settings.model_size, self.settings.device)
+
+    def _setup_menu(self) -> None:
+        menu_bar = self.menuBar()
+
+        # File menu
+        file_menu = menu_bar.addMenu("&File")
+        open_action = file_menu.addAction("&Open...", self._on_browse)
+        open_action.setToolTip("Open an audio recording and its matching transcription")
+        import_action = file_menu.addAction("&Import...", self._on_import)
+        import_action.setToolTip("Import a transcription and its matching audio recording")
+        self._export_action = file_menu.addAction("&Export...", self._on_export)
+        self._export_action.setToolTip("Export the current transcription")
+        self._export_action.setEnabled(False)
+        self._summarize_action = file_menu.addAction("&Summarize...", self._on_summarize)
+        self._summarize_action.setToolTip("Summarize the current transcription with an LLM")
+        self._summarize_action.setEnabled(False)
+        file_menu.addSeparator()
+        exit_action = file_menu.addAction("E&xit", self.close)
+        exit_action.setToolTip("Quit Covey")
+
+        # Settings menu
+        settings_menu = menu_bar.addMenu("&Settings")
+        settings_menu.addAction("&Preferences...", self._on_settings)
+
+        # Help menu
+        help_menu = menu_bar.addMenu("&Help")
+        help_menu.addAction("&About", self._on_about)
+
+    # ------------------------------------------------------------------
+    # Window geometry persistence
+    # ------------------------------------------------------------------
+
+    def _restore_geometry(self) -> None:
+        """Restore the saved window size and position, if any.
+
+        Uses QSettings (organization/app name set in ``create_app``) so the
+        window placement survives restarts. Called before the window is shown;
+        falls back to the default size when nothing was saved or the saved
+        geometry is unusable (e.g. the monitor is no longer connected).
+        """
+        saved = QSettings().value("main_window/geometry")
+        if saved is None or not self.restoreGeometry(saved):
+            self.resize(600, 400)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt override)
+        """Persist the window size and position before closing."""
+        settings = QSettings()
+        settings.setValue("main_window/geometry", self.saveGeometry())
+        settings.sync()
+        super().closeEvent(event)
+
+    # ------------------------------------------------------------------
+    # Slots — file operations
+    # ------------------------------------------------------------------
+
+    def _on_browse(self) -> None:
+        """Open an audio file and its matching transcription, if any."""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Audio File",
+            str(self._current_folder()),
+            "Audio Files (*.wav *.mp3 *.m4a *.flac *.ogg *.opus *.aac *.wma);;All Files (*)",
+        )
+        if not file_path:
+            return
+
+        path = Path(file_path)
+        if self._paths_equal(path, self._file_path):
+            return  # already open
+
+        # Close the current transcription (if any), then open the new audio.
+        self._close_transcription()
+        self._open_audio(path)
+
+        # Load the matching transcription from the same folder,
+        # trying extensions in order of preference.
+        sibling = find_sibling(path, TRANSCRIPT_EXTENSIONS)
+        if sibling is not None:
+            if self._load_transcription(sibling) is not None:
+                self._status_bar.showMessage(
+                    f"Selected: {path.name}  |  Transcript: {sibling.name}"
+                )
+            else:
+                self._status_bar.showMessage(f"Selected: {path.name} (transcript failed to load)")
+        else:
+            self._status_bar.showMessage(f"Selected: {path.name} (no matching transcript)")
+
+    def _on_import(self) -> None:
+        """Import a transcript file (json, srt, or txt) and its matching audio, if any."""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Transcript",
+            str(self._current_folder()),
+            "Transcript Files (*.json *.srt *.txt);;All Files (*)",
+        )
+        if not file_path:
+            return
+
+        path = Path(file_path)
+        if self._paths_equal(path, self._transcription_path):
+            return  # already open
+
+        # Parse first so a broken file doesn't disturb the current session.
+        result = self._load_transcription(path)
+        if result is None:
+            return
+
+        # Close the current audio (if any), then look for a matching audio file.
+        self._close_audio()
+        sibling = find_sibling(path, AUDIO_EXTENSIONS)
+        if sibling is not None:
+            self._open_audio(sibling)
+            self._status_bar.showMessage(
+                f"Imported {len(result.segments)} segment(s) from {path.name}"
+                f"  |  Audio: {sibling.name}"
+            )
+        else:
+            self._status_bar.showMessage(
+                f"Imported {len(result.segments)} segment(s) from {path.name}"
+                "  (no matching audio file)"
+            )
+
+    def _load_transcription(self, path: Path) -> TranscriptionResult | None:
+        """Parse and display *path* as the current transcription.
+
+        Returns the loaded result on success; on failure shows an error and
+        returns ``None``.
+        """
+        ext = path.suffix.lower()
+        parsers = {
+            ".txt": TxtFormatter.parse,
+            ".json": JsonFormatter.parse,
+            ".srt": SrtFormatter.parse,
+        }
+        parser = parsers.get(ext)
+        if parser is None:
+            QMessageBox.warning(
+                self,
+                "Unsupported Format",
+                f"Cannot import '{ext}' files. Supported: .json, .srt, .txt",
+            )
+            return None
+
+        try:
+            text = path.read_text(encoding="utf-8")
+            result = parser(text)
+        except Exception as e:
+            QMessageBox.critical(self, "Import Error", f"Could not parse file: {e}")
+            return None
+
+        if not result.segments:
+            QMessageBox.warning(self, "Import", "No transcript segments found in file.")
+            return None
+
+        self.current_result = result
+        self._transcription_path = str(path)
+        self._transcript_view.load_result(result)
+        self._export_btn.setEnabled(True)
+        self._export_action.setEnabled(True)
+        self._summarize_action.setEnabled(True)
+        self._refresh_speaker_combo()
+        return result
+
+    def _close_transcription(self) -> None:
+        """Discard the currently loaded transcription, if any."""
+        self._stop_playback()
+        self.current_result = None
+        self._transcription_path = None
+        self._transcript_view.clear()
+        self._export_btn.setEnabled(False)
+        self._export_action.setEnabled(False)
+        self._summarize_action.setEnabled(False)
+        if self._speaker_label is not None:
+            self._speaker_label.setVisible(False)
+        if self._speaker_combo is not None:
+            self._speaker_combo.setVisible(False)
+
+    def _open_audio(self, path: Path) -> None:
+        """Open *path* as the current audio file."""
+        self._stop_playback()
+        self._file_path = str(path)
+        self._file_name_label.setText(path.name)
+        self._file_name_label.setToolTip(str(path))
+        self._file_name_label.setVisible(True)
+        self._audio_player.set_source(str(path))
+        self._start_btn.setEnabled(True)
+
+    def _close_audio(self) -> None:
+        """Discard the currently opened audio file, if any."""
+        self._stop_playback()
+        self._file_path = None
+        self._file_name_label.setVisible(False)
+        self._start_btn.setEnabled(False)
+
+    def _stop_playback(self) -> None:
+        """Stop any active audio playback and clear its UI state."""
+        if self._playing:
+            self._audio_player.stop()
+            self._playing = False
+        self._playback_poll_timer.stop()
+        self._highlighted_row = None
+        self._transcript_view.highlight_row(None)
+        # Only disable Stop if there's no pipeline running
+        if self._worker_thread is None or not self._worker_thread.isRunning():
+            self._stop_btn.setEnabled(False)
+
+    @staticmethod
+    def _paths_equal(a: str | Path | None, b: str | Path | None) -> bool:
+        """Compare two file paths, resolving symlinks and relative paths."""
+        if a is None or b is None:
+            return False
+        return Path(a).resolve() == Path(b).resolve()
+
+    def _current_folder(self) -> Path:
+        """Folder of the currently opened audio or transcription file.
+
+        Falls back to the home directory when no file is open yet.
+        """
+        for path in (self._file_path, self._transcription_path):
+            if path:
+                return Path(path).parent
+        return Path.home()
+
+    def _export_default_name(self, ext: str) -> str:
+        """Default export file name — the opened audio's stem with *ext*.
+
+        Falls back to the transcription's stem, then to ``transcript``.
+        """
+        for path in (self._file_path, self._transcription_path):
+            if path:
+                return f"{Path(path).stem}.{ext}"
+        return f"transcript.{ext}"
+
+    # ------------------------------------------------------------------
+    # Slots — pipeline
+    # ------------------------------------------------------------------
+
+    def _on_start(self) -> None:
+        if not self._file_path:
+            QMessageBox.warning(self, "No File", "Please select an audio file first.")
+            return
+
+        if self._worker_thread is not None and self._worker_thread.isRunning():
+            return
+
+        # Stop audio playback if active
+        if self._playing:
+            self._audio_player.stop()
+            self._playing = False
+
+        self._start_btn.setEnabled(False)
+        self._stop_btn.setEnabled(True)
+        self._export_btn.setEnabled(False)
+        self._export_action.setEnabled(False)
+        self._summarize_action.setEnabled(False)
+        self._transcript_view.clear()
+        # Hide speaker filter during processing
+        if self._speaker_label:
+            self._speaker_label.setVisible(False)
+        if self._speaker_combo:
+            self._speaker_combo.setVisible(False)
+        self._progress_panel.setVisible(True)
+        self._progress_panel.set_progress(0, 100)
+        self._progress_panel.start_timer()
+        self._current_stage = ""
+        self._diarization_skipped = False
+
+        # Create signals and worker
+        signals = PipelineSignals()
+        self._worker = PipelineWorker(
+            audio_file=self._file_path,
+            settings=self.settings,
+            signals=signals,
+        )
+
+        # Wire signals
+        signals.stage_changed.connect(self._on_stage_changed)
+        signals.progress.connect(self._on_progress)
+        signals.model_loaded.connect(self._on_model_loaded)
+        signals.result_ready.connect(self._on_result_ready)
+        signals.error.connect(self._on_error)
+        signals.diarization_skipped.connect(self._on_diarization_skipped)
+        signals.finished.connect(self._on_worker_finished)
+        signals.cancelled.connect(self._on_worker_cancelled)
+
+        # Start thread
+        self._worker_thread = QThread()
+        self._worker.moveToThread(self._worker_thread)
+        self._worker_thread.started.connect(self._worker.run)
+        self._worker_thread.start()
+
+        self._status_bar.showMessage("Processing...")
+
+    def _on_stop(self) -> None:
+        # Stop audio playback if active
+        if self._playing:
+            self._audio_player.stop()
+            self._playing = False
+            self._playback_poll_timer.stop()
+            self._highlighted_row = None
+            self._transcript_view.highlight_row(None)
+            self._stop_btn.setEnabled(False)
+            self._status_bar.showMessage("Playback stopped")
+            return
+
+        # Otherwise, cancel the running pipeline
+        if self._worker is not None:
+            self._worker.cancel()
+        self._stop_btn.setEnabled(False)
+        self._status_bar.showMessage("Stopping...")
+
+    def _on_stage_changed(self, stage: str) -> None:
+        """Show the current pipeline stage in the status bar."""
+        self._current_stage = stage
+        self._status_bar.showMessage(stage)
+
+    def _on_model_loaded(self, model_size: str, device: str, fallback_reason: str = "") -> None:
+        """Update status-bar badges with the resolved model and device.
+
+        ``fallback_reason`` explains any model/device change (e.g. a CPU
+        downgrade or a GPU→CPU fallback) and is used as the tooltip for both
+        badges.
+        """
+        self._update_badges(model_size, device, fallback_reason)
+
+    def _on_progress(self, current: int, total: int) -> None:
+        """Update the progress bar and mirror the progress in the status bar."""
+        self._progress_panel.set_progress(current, total)
+        pct = round(current / total * 100) if total else 0
+        label = (self._current_stage or "Processing").rstrip(".")
+        self._status_bar.showMessage(f"{label} — {pct}%")
+
+    def _on_result_ready(self, result: TranscriptionResult) -> None:
+        self.current_result = result
+        self._transcript_view.load_result(result)
+        speakeers_info = f"{result.num_speakers or 0} speakers, " if result.num_speakers else ""
+        note = " (no speaker labels)" if self._diarization_skipped else ""
+        self._status_bar.showMessage(
+            f"Done — {speakeers_info}{len(result.segments)} segments, "
+            f"language: {result.language}{note}"
+        )
+        # Show speaker filter combo only for diarized transcripts
+        self._refresh_speaker_combo()
+
+    def _on_error(self, message: str) -> None:
+        QMessageBox.critical(self, "Error", message)
+        self._progress_panel.reset()
+        self._status_bar.showMessage("Error — see details above")
+
+    def _on_diarization_skipped(self) -> None:
+        """Note that diarization was skipped; surfaced in the final status message."""
+        self._diarization_skipped = True
+
+    def _on_worker_finished(self) -> None:
+        self._progress_panel.reset()
+        self._start_btn.setEnabled(self._file_path is not None)
+        self._stop_btn.setEnabled(False)
+        has_result = self.current_result is not None
+        self._export_btn.setEnabled(has_result)
+        self._export_action.setEnabled(has_result)
+        self._summarize_action.setEnabled(has_result)
+
+        if self._worker_thread is not None:
+            self._worker_thread.quit()
+            self._worker_thread.wait()
+            self._worker_thread = None
+            self._worker = None
+
+    def _on_worker_cancelled(self) -> None:
+        self._status_bar.showMessage("Cancelled")
+
+    # ------------------------------------------------------------------
+    # Slots — interaction
+    # ------------------------------------------------------------------
+
+    def _on_segment_clicked(self, index: int) -> None:
+        """Play audio from the clicked segment's timestamp."""
+        if not self._file_path:
+            return
+        seg = self._transcript_view.get_segment(index)
+        if seg is None:
+            return
+        self._transcript_view.highlight_row(index)
+        self._transcript_view.scroll_to_row(index)
+        self._audio_player.play_from(seg.start)
+        self._playing = True
+        self._highlighted_row = index
+        self._playback_poll_timer.start()
+        self._stop_btn.setEnabled(True)
+        self._status_bar.showMessage(
+            f"Playing from {self._format_seconds(seg.start)} — {seg.text[:60]}..."
+        )
+
+    def _on_playback_finished(self) -> None:
+        """Called when audio playback reaches the end naturally."""
+        self._playing = False
+        self._playback_poll_timer.stop()
+        self._highlighted_row = None
+        self._transcript_view.highlight_row(None)
+        # Only disable Stop if there's no pipeline running
+        if self._worker_thread is None or not self._worker_thread.isRunning():
+            self._stop_btn.setEnabled(False)
+        self._status_bar.showMessage("Playback finished")
+
+    def _on_speaker_clicked(self, index: int) -> None:
+        """Open rename dialog for the clicked speaker."""
+        seg = self._transcript_view.get_segment(index)
+        if seg is None:
+            return
+
+        # Collect other distinct speaker names (excluding the clicked one)
+        other_speakers = {
+            s.speaker
+            for s in self.current_result.segments
+            if s.speaker and s.speaker != seg.speaker
+        }
+
+        dialog = RenameSpeakerDialog(seg.speaker, other_speakers, self)
+        if dialog.exec():
+            new_name = dialog.speaker_name()
+            if not new_name:
+                return
+            scope = dialog.scope()
+            if scope == "all":
+                old_name = seg.speaker
+                for s in self.current_result.segments:
+                    if s.speaker == old_name:
+                        s.speaker = new_name
+            else:
+                seg.speaker = new_name
+            self._transcript_view.refresh()
+            self._refresh_speaker_combo()
+
+    def _on_speaker_filter_changed(self, text: str) -> None:
+        """Filter transcript view to show only the selected speaker."""
+        if text == "All":
+            self._transcript_view.filter_by_speaker(None)
+        else:
+            self._transcript_view.filter_by_speaker(text)
+
+    def _poll_playback_position(self) -> None:
+        """Track playback position: highlight the active segment, keep it in
+        view, and mirror the segment being heard in the status bar."""
+        pos_ms = self._audio_player.position_ms()
+        pos_sec = pos_ms / 1000.0
+        # Start the search at the currently highlighted row — playback moves
+        # forward, so the next segment is almost always at or after it.
+        row = self._transcript_view.find_segment_at(pos_sec, start_row=self._highlighted_row)
+        if row is None or row == self._highlighted_row:
+            return
+        self._transcript_view.highlight_row(row)
+        self._transcript_view.scroll_to_row(row)
+        self._highlighted_row = row
+        seg = self._transcript_view.get_segment(row)
+        if seg is not None:
+            self._status_bar.showMessage(self._segment_status_text(seg))
+
+    # ------------------------------------------------------------------
+    # Slots — export
+    # ------------------------------------------------------------------
+
+    def _on_export(self) -> None:
+        if self.current_result is None:
+            return
+
+        fmt_key = self._format_combo.currentText().lower()
+        formatters: dict[str, Formatter] = {
+            "json": JsonFormatter(),
+            "srt": SrtFormatter(),
+            "txt": TxtFormatter(),
+        }
+        formatter = formatters.get(fmt_key, TxtFormatter())
+        content = formatter.format(self.current_result)
+
+        default_name = self._export_default_name(formatter.file_extension())
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Transcript",
+            str(self._current_folder() / default_name),
+            f"*.{formatter.file_extension()}",
+        )
+        if file_path:
+            try:
+                Path(file_path).write_text(content, encoding="utf-8")
+                self._status_bar.showMessage(f"Exported to {file_path}")
+            except OSError as e:
+                QMessageBox.critical(self, "Export Error", f"Could not save file: {e}")
+
+    def _on_summarize(self) -> None:
+        """Open the summarize dialog for the current transcription.
+
+        The dialog is free-floating (non-modal) so the main window stays
+        usable; a single instance is reused while it is still open.
+        """
+        if self.current_result is None:
+            return
+
+        # Reuse the already-open dialog instead of stacking duplicates.
+        if self._summarize_dialog is not None:
+            self._summarize_dialog.raise_()
+            self._summarize_dialog.activateWindow()
+            return
+
+        transcript = TxtFormatter().format(self.current_result)
+        # Summary files are named after the audio (or transcript) file.
+        base_path = self._file_path or self._transcription_path
+        dialog = SummarizeDialog(self.settings, transcript, self, base_path=base_path)
+        dialog.finished.connect(self._on_summarize_dialog_finished)
+        self._summarize_dialog = dialog
+        dialog.show()
+
+    def _on_summarize_dialog_finished(self, _result: int) -> None:
+        """Drop the dialog reference once it closes, so it can be reopened."""
+        dialog = self._summarize_dialog
+        self._summarize_dialog = None
+        if dialog is not None:
+            dialog.deleteLater()
+
+    # ------------------------------------------------------------------
+    # Slots — settings / about
+    # ------------------------------------------------------------------
+
+    def _on_settings(self) -> None:
+        dialog = SettingsDialog(self.settings, self)
+        if dialog.exec():
+            self._update_badges(self.settings.model_size, self.settings.device)
+            self._status_bar.showMessage("Settings updated")
+
+    def _on_about(self) -> None:
+        QMessageBox.about(
+            self,
+            "About Covey",
+            f"<h3>Covey v{__version__}</h3>"
+            "<p>A desktop app for transcribing meeting recordings and identifying speakers.</p>"
+            "<p>Powered by <b>faster-whisper</b> and <b>pyannote.audio</b>.</p>"
+            "<p>All processing is local and offline.</p>",
+        )
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    def _update_badges(self, model_size: str, device: str, fallback_reason: str = "") -> None:
+        """Update the status-bar badges (model / device) and their tooltips.
+
+        When *fallback_reason* explains a model/device change (CPU downgrade,
+        GPU→CPU fallback) it becomes the tooltip for both badges; otherwise
+        descriptive defaults are used.
+        """
+        self._model_label.setText(f"whisper {model_size}")
+        self._device_label.setText(device)
+        if fallback_reason:
+            self._model_label.setToolTip(fallback_reason)
+            self._device_label.setToolTip(fallback_reason)
+        else:
+            self._model_label.setToolTip(f"Whisper model: {model_size}")
+            self._device_label.setToolTip(f"Compute device: {device}")
+
+    @staticmethod
+    def _format_seconds(seconds: float) -> str:
+        """Quick timestamp formatting for the status bar (HH:MM:SS)."""
+        return format_timestamp(seconds)
+
+    @staticmethod
+    def _segment_status_text(seg: SegmentData) -> str:
+        """Short status-bar description of a segment: 'HH:MM:SS [Speaker] — text'."""
+        ts = format_timestamp(seg.start)
+        speaker = f" [{seg.speaker}]" if seg.speaker else ""
+        prefix = f"{ts}{speaker} — "
+        max_text = max(1, 99 - len(prefix) - 3)
+        text = seg.text
+        if len(text) > max_text:
+            text = text[:max_text] + "..."
+        return f"{prefix}{text}"
+
+    def _refresh_speaker_combo(self) -> None:
+        """Rebuild the speaker combo box from the current result's segments."""
+        if self._speaker_combo is None or self._speaker_label is None:
+            return
+
+        result = self.current_result
+        has_diarization = (
+            result is not None and result.segments and any(s.speaker for s in result.segments)
+        )
+
+        if not has_diarization:
+            self._speaker_label.setVisible(False)
+            self._speaker_combo.setVisible(False)
+            return
+
+        # Collect distinct speaker names
+        speakers = sorted({s.speaker for s in result.segments if s.speaker})
+
+        self._speaker_combo.blockSignals(True)
+        current = self._speaker_combo.currentText()
+        self._speaker_combo.clear()
+        self._speaker_combo.addItem("All")
+        for sp in speakers:
+            self._speaker_combo.addItem(sp)
+        # Restore previous selection if it still exists
+        if current in speakers or current == "All":
+            self._speaker_combo.setCurrentText(current)
+        else:
+            self._speaker_combo.setCurrentText("All")
+        self._speaker_combo.blockSignals(False)
+
+        self._speaker_label.setVisible(True)
+        self._speaker_combo.setVisible(True)
