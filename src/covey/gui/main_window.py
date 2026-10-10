@@ -82,9 +82,9 @@ class MainWindow(QMainWindow):
         # --- Action bar (Start / Stop  ...  Format / Export) ---
         action_layout = QHBoxLayout()
 
-        # self._start_btn = QPushButton("▶ Start")
         self._start_btn = QPushButton("Start")
         self._start_btn.setObjectName("startButton")
+        self._start_btn.setToolTip("Start transcription")
         self._start_btn.clicked.connect(self._on_start)
         action_layout.addWidget(self._start_btn)
         self._start_btn.setEnabled(False)  # disabled until an audio file is selected
@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         # self._stop_btn = QPushButton("⏹ Stop")
         self._stop_btn = QPushButton("Stop")
         self._stop_btn.setObjectName("stopButton")
+        self._stop_btn.setToolTip("Stop transcription or playback")
         self._stop_btn.clicked.connect(self._on_stop)
         self._stop_btn.setEnabled(False)
         action_layout.addWidget(self._stop_btn)
@@ -111,6 +112,7 @@ class MainWindow(QMainWindow):
 
         self._export_btn = QPushButton("Export")
         self._export_btn.setObjectName("exportButton")
+        self._export_btn.setToolTip("Export the current transcription")
         self._export_btn.clicked.connect(self._on_export)
         self._export_btn.setEnabled(False)
         action_layout.addWidget(self._export_btn)
@@ -150,10 +152,10 @@ class MainWindow(QMainWindow):
 
         # File menu
         file_menu = menu_bar.addMenu("&File")
-        open_action = file_menu.addAction("&Open...", self._on_browse)
-        open_action.setToolTip("Open an audio recording and its matching transcription")
-        import_action = file_menu.addAction("&Import...", self._on_import)
-        import_action.setToolTip("Import a transcription and its matching audio recording")
+        self._open_action = file_menu.addAction("&Open...", self._on_browse)
+        self._open_action.setToolTip("Open an audio recording and its transcription")
+        self._import_action = file_menu.addAction("&Import...", self._on_import)
+        self._import_action.setToolTip("Import a transcription and its audio recording")
         self._export_action = file_menu.addAction("&Export...", self._on_export)
         self._export_action.setToolTip("Export the current transcription")
         self._export_action.setEnabled(False)
@@ -338,6 +340,18 @@ class MainWindow(QMainWindow):
         self._file_name_label.setVisible(False)
         self._start_btn.setEnabled(False)
 
+    def _set_playback_state(self, playing: bool) -> None:
+        """Lock non-playback actions while audio is active and restore them afterwards."""
+        self._playing = playing
+        
+        self._start_btn.setEnabled(self._file_path is not None and not playing)
+        self._stop_btn.setEnabled(playing)
+        self._export_btn.setEnabled(self.current_result is not None and not playing)
+
+        self._open_action.setEnabled(not playing)
+        self._import_action.setEnabled(not playing)
+        self._export_action.setEnabled(self.current_result is not None and not playing)
+
     def _stop_playback(self) -> None:
         """Stop any active audio playback and clear its UI state."""
         if self._playing:
@@ -346,9 +360,7 @@ class MainWindow(QMainWindow):
         self._playback_poll_timer.stop()
         self._highlighted_row = None
         self._transcript_view.highlight_row(None)
-        # Only disable Stop if there's no pipeline running
-        if self._worker_thread is None or not self._worker_thread.isRunning():
-            self._stop_btn.setEnabled(False)
+        self._set_playback_state(False)
 
     @staticmethod
     def _paths_equal(a: str | Path | None, b: str | Path | None) -> bool:
@@ -530,10 +542,9 @@ class MainWindow(QMainWindow):
         self._transcript_view.highlight_row(index)
         self._transcript_view.scroll_to_row(index)
         self._audio_player.play_from(seg.start)
-        self._playing = True
         self._highlighted_row = index
         self._playback_poll_timer.start()
-        self._stop_btn.setEnabled(True)
+        self._set_playback_state(True)
         self._status_bar.showMessage(
             f"Playing from {self._format_seconds(seg.start)} — {seg.text[:60]}..."
         )
@@ -544,9 +555,7 @@ class MainWindow(QMainWindow):
         self._playback_poll_timer.stop()
         self._highlighted_row = None
         self._transcript_view.highlight_row(None)
-        # Only disable Stop if there's no pipeline running
-        if self._worker_thread is None or not self._worker_thread.isRunning():
-            self._stop_btn.setEnabled(False)
+        self._set_playback_state(False)
         self._status_bar.showMessage("Playback finished")
 
     def _on_speaker_clicked(self, index: int) -> None:
