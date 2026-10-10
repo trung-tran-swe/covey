@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from covey.core import TranscriptionResult
+from covey.core.dataclasses import TranscriptionResult
 
 
 class Formatter(ABC):

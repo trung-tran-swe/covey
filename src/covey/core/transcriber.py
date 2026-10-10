@@ -5,9 +5,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+import ctranslate2
 import numpy as np
+from faster_whisper import WhisperModel
 
-from covey.core import SegmentData, TranscriptionResult, WordData
+from covey.core.dataclasses import SegmentData, TranscriptionResult, WordData
 from covey.utils.exceptions import TranscriptionError
 
 logger = logging.getLogger(__name__)
@@ -24,15 +26,15 @@ class Transcriber:
     CPU_FALLBACK_COMPUTE = "int8"
 
     def __init__(
-        self,
-        model_size: str = "large-v3",
-        device: str = "auto",
-        compute_type: str = "auto",
+            self,
+            model_size: str = "large-v3",
+            device: str = "auto",
+            compute_type: str = "auto",
     ):
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
-        self._model = None
+        self._model: WhisperModel | None = None
         self._resolved_device: str = "cpu"
         self._resolved_compute: str = "int8"
         # Human-readable reason the resolved model/device differs from what was
@@ -47,12 +49,6 @@ class Transcriber:
 
         Raises TranscriptionError if the model fails on both CUDA and CPU.
         """
-        try:
-            from faster_whisper import WhisperModel
-        except ImportError:
-            raise TranscriptionError(
-                "faster-whisper is not installed. Run: pip install faster-whisper"
-            )
 
         self.fallback_reason = ""
         resolved_device, resolved_compute = self._resolve_device_and_compute()
@@ -86,7 +82,7 @@ class Transcriber:
                 ) from e
 
     def _load_on_device(
-        self, whisper_model_cls: object, device: str, compute_type: str
+            self, whisper_model_cls: object, device: str, compute_type: str
     ) -> None:
         """Load model and run a smoke test to verify the device works."""
         logger.info(
@@ -120,13 +116,13 @@ class Transcriber:
                 ) from e
 
     def transcribe(
-        self,
-        audio: np.ndarray,
-        sample_rate: int = 16000,
-        language: str | None = None,
-        beam_size: int = 5,
-        vad_filter: bool = True,
-        progress_callback: Callable[[int, int], None] | None = None,
+            self,
+            audio: np.ndarray,
+            sample_rate: int = 16000,
+            language: str | None = None,
+            beam_size: int = 5,
+            vad_filter: bool = True,
+            progress_callback: Callable[[int, int], None] | None = None,
     ) -> TranscriptionResult:
         """Transcribe audio and return a TranscriptionResult.
 
@@ -255,8 +251,6 @@ class Transcriber:
         ctranslate2 can use it (they are separate installs).
         """
         try:
-            import ctranslate2
-
             supported = ctranslate2.get_supported_compute_types("cuda")
             return bool(supported)
         except ImportError:

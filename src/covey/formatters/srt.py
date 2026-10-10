@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from covey.core import SegmentData, TranscriptionResult, format_timestamp
+from covey.core.dataclasses import SegmentData, TranscriptionResult
+from covey.core.timestamps import format_timestamp
 from covey.formatters.base import Formatter
 
 _SRT_TS_RE = re.compile(r"(\d{2}):(\d{2}):(\d{2}),(\d{3})")

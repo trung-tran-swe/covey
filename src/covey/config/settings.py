@@ -27,7 +27,6 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib  # type: ignore[no-redef]
 
-
 # ---------------------------------------------------------------------------
 # LLM (OpenAI-compatible) defaults
 # ---------------------------------------------------------------------------

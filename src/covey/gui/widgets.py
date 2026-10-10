@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from covey.core import SegmentData, TranscriptionResult, format_timestamp
+from covey.core.dataclasses import SegmentData, TranscriptionResult
+from covey.core.timestamps import format_timestamp
 
 
 class TranscriptView(QScrollArea):

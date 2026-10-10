@@ -31,17 +31,17 @@ from covey.config.settings import (
     save_hf_token_to_env,
     save_llm_api_key_to_env,
 )
-from covey.core.llm import SummarizeSignals, SummarizeWorker
+from covey.core.summarizer import SummarizeSignals, SummarizeWorker
 
 
 class RenameSpeakerDialog(QDialog):
     """Dialog for renaming a speaker label — defaults to this segment only."""
 
     def __init__(
-        self,
-        current_speaker: str | None,
-        other_speakers: set[str] | None = None,
-        parent: QWidget | None = None,
+            self,
+            current_speaker: str | None,
+            other_speakers: set[str] | None = None,
+            parent: QWidget | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Rename Speaker")
@@ -250,11 +250,11 @@ class SummarizeDialog(QDialog):
     """
 
     def __init__(
-        self,
-        settings: Settings,
-        transcript: str,
-        parent: QWidget | None = None,
-        base_path: str | None = None,
+            self,
+            settings: Settings,
+            transcript: str,
+            parent: QWidget | None = None,
+            base_path: str | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Summarize Transcript")

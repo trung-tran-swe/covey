@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from covey.core import SegmentData, TranscriptionResult, WordData
+from covey.core.dataclasses import SegmentData, TranscriptionResult, WordData
 from covey.formatters.base import Formatter
 
 

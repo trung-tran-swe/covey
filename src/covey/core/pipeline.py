@@ -9,11 +9,11 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal, Slot
 
 from covey.config.settings import Settings
-from covey.core import TranscriptionResult
 from covey.core.alignment import align_segments
 from covey.core.audio import AudioLoader
+from covey.core.dataclasses import TranscriptionResult
 from covey.core.diarization import Diarizer
-from covey.core.transcription import Transcriber
+from covey.core.transcriber import Transcriber
 from covey.utils.exceptions import CoveyError
 from covey.utils.ffmpeg import check_ffmpeg
 
@@ -61,10 +61,10 @@ class PipelineWorker(QObject):
     """
 
     def __init__(
-        self,
-        audio_file: str,
-        settings: Settings,
-        signals: PipelineSignals,
+            self,
+            audio_file: str,
+            settings: Settings,
+            signals: PipelineSignals,
     ):
         super().__init__()
         self.audio_file = audio_file

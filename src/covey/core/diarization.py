@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
-from covey.core import SpeakerSegment
+import huggingface_hub
+import numpy as np
+import torch
+from pyannote.pipeline import Pipeline
+
+from covey.core.dataclasses import SpeakerSegment
 from covey.utils.exceptions import DiarizationError
 
 logger = logging.getLogger(__name__)
@@ -24,29 +30,18 @@ class Diarizer:
             raise DiarizationError("HuggingFace token is required for speaker diarization.")
         self.hf_token = hf_token.strip()
         self.device = device
-        self._pipeline = None
+        self._pipeline: Pipeline | None = None
 
     def load_pipeline(self) -> None:
         """Load the pyannote diarization pipeline.
 
         Raises DiarizationError if the pipeline fails to load (bad token, no license, etc.).
         """
-        try:
-            from pyannote.audio import Pipeline
-        except ImportError:
-            raise DiarizationError(
-                "pyannote.audio is not installed. Run: pip install covey[diarization]"
-            )
-
         # Set token globally — huggingface_hub and pyannote sub-downloads both read
         # HF_TOKEN from the environment for every download.
-        import os
-
         os.environ["HF_TOKEN"] = self.hf_token
 
         try:
-            import huggingface_hub
-
             huggingface_hub.login(token=self.hf_token, add_to_git_credential=False)
         except Exception:
             pass
@@ -62,13 +57,10 @@ class Diarizer:
             # pyannote 4.x does not accept `device` in from_pretrained();
             # instead we call pipeline.to(torch.device) after loading.
             if self.device == "cpu":
-                import torch
-
                 logger.info("Moving diarization pipeline to CPU")
                 self._pipeline.to(torch.device("cpu"))
             elif self.device == "cuda":
-                import torch
-
+                logger.info("Moving diarization pipeline to CUDA")
                 self._pipeline.to(torch.device("cuda"))
         except Exception as e:
             msg = str(e)
@@ -86,10 +78,10 @@ class Diarizer:
             raise DiarizationError(f"Failed to load diarization pipeline: {e}") from e
 
     def diarize(
-        self,
-        audio_path: str | Path | None = None,
-        waveform: "np.ndarray | None" = None,
-        sample_rate: int = 16000,
+            self,
+            audio_path: str | Path | None = None,
+            waveform: "np.ndarray | None" = None,
+            sample_rate: int = 16000,
     ) -> list[SpeakerSegment]:
         """Run speaker diarization on an audio file or pre-loaded waveform.
 
@@ -108,9 +100,6 @@ class Diarizer:
 
         # Build the pipeline input: prefer pre-loaded waveform to avoid torchcodec dependency.
         if waveform is not None:
-            import numpy as np
-            import torch
-
             arr = np.asarray(waveform, dtype=np.float32)
             if arr.ndim == 1:
                 arr = arr.reshape(1, -1)  # (time,) → (1, time)
