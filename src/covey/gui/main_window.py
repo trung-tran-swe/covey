@@ -23,9 +23,7 @@ from covey import __version__
 from covey.config import Settings
 from covey.core import SegmentData, TranscriptionResult, format_timestamp
 from covey.core.pipeline import PipelineSignals, PipelineWorker
-from covey.formatters.base import Formatter
 from covey.formatters.json import JsonFormatter
-from covey.formatters.srt import SrtFormatter
 from covey.formatters.text import TxtFormatter
 from covey.gui.dialogs import RenameSpeakerDialog, SettingsDialog, SummarizeDialog
 from covey.gui.file_association import (
@@ -110,13 +108,6 @@ class MainWindow(QMainWindow):
         self._speaker_combo.setVisible(False)
 
         action_layout.addStretch()
-
-        action_layout.addWidget(QLabel("Format:"))
-        self._format_combo = QComboBox()
-        self._format_combo.addItems(["json", "srt", "txt"])
-        default = self.settings.default_format
-        self._format_combo.setCurrentText(default if default in {"json", "srt", "txt"} else "json")
-        action_layout.addWidget(self._format_combo)
 
         self._export_btn = QPushButton("Export")
         self._export_btn.setObjectName("exportButton")
@@ -241,12 +232,12 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage(f"Selected: {path.name} (no matching transcript)")
 
     def _on_import(self) -> None:
-        """Import a transcript file (json, srt, or txt) and its matching audio, if any."""
+        """Import a transcript file (.covey) and its matching audio, if any."""
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Import Transcript",
             str(self._current_folder()),
-            "Transcript Files (*.json *.srt *.txt);;All Files (*)",
+            "Transcript Files (*.covey);;All Files (*)",
         )
         if not file_path:
             return
@@ -281,18 +272,18 @@ class MainWindow(QMainWindow):
         Returns the loaded result on success; on failure shows an error and
         returns ``None``.
         """
-        ext = path.suffix.lower()
+        name = path.name.lower()
         parsers = {
-            ".txt": TxtFormatter.parse,
-            ".json": JsonFormatter.parse,
-            ".srt": SrtFormatter.parse,
+            ".covey": JsonFormatter.parse,
         }
-        parser = parsers.get(ext)
+        parser = next(
+            (p for ext, p in parsers.items() if name.endswith(ext)), None
+        )
         if parser is None:
             QMessageBox.warning(
                 self,
                 "Unsupported Format",
-                f"Cannot import '{ext}' files. Supported: .json, .srt, .txt",
+                f"Cannot import '{path.suffix}' files. Supported: .covey",
             )
             return None
 
@@ -447,6 +438,7 @@ class MainWindow(QMainWindow):
         self._status_bar.showMessage("Processing...")
 
     def _on_stop(self) -> None:
+        """Stop the active audio playback, or cancel the running pipeline."""
         # Stop audio playback if active
         if self._playing:
             self._audio_player.stop()
@@ -618,13 +610,7 @@ class MainWindow(QMainWindow):
         if self.current_result is None:
             return
 
-        fmt_key = self._format_combo.currentText().lower()
-        formatters: dict[str, Formatter] = {
-            "json": JsonFormatter(),
-            "srt": SrtFormatter(),
-            "txt": TxtFormatter(),
-        }
-        formatter = formatters.get(fmt_key, TxtFormatter())
+        formatter = JsonFormatter()
         content = formatter.format(self.current_result)
 
         default_name = self._export_default_name(formatter.file_extension())

@@ -110,11 +110,6 @@ class SettingsDialog(QDialog):
         self._device_combo.setCurrentText(settings.device)
         form.addRow("Device:", self._device_combo)
 
-        self._format_combo = QComboBox()
-        self._format_combo.addItems(["json", "srt", "txt"])
-        self._format_combo.setCurrentText(settings.default_format)
-        form.addRow("Default format:", self._format_combo)
-
         self._hf_token_edit = QLineEdit()
         self._hf_token_edit.setEchoMode(QLineEdit.Password)
         self._hf_token_edit.setPlaceholderText("hf_...")
@@ -213,7 +208,6 @@ class SettingsDialog(QDialog):
         """Save settings to disk and close the dialog."""
         self._settings.model_size = self._model_combo.currentText()
         self._settings.device = self._device_combo.currentText()
-        self._settings.default_format = self._format_combo.currentText()
         token = self._hf_token_edit.text().strip()
         self._settings.hf_token = token or None
 

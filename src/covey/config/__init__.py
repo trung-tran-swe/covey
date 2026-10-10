@@ -109,9 +109,6 @@ class Settings:
     device: str = "auto"
     compute_type: str = "auto"
 
-    # Output settings
-    default_format: str = "json"
-
     # Audio settings
     sample_rate: int = 16000
     vad_filter: bool = True
@@ -147,7 +144,6 @@ class Settings:
             raw = tomllib.load(f)
 
         model = raw.get("model", {})
-        output = raw.get("output", {})
         audio = raw.get("audio", {})
         transcription = raw.get("transcription", {})
         llm = raw.get("llm", {})
@@ -156,9 +152,6 @@ class Settings:
             model_size=_env_override_str("model_size", model.get("size", "large-v3")),
             device=_env_override_str("model_device", model.get("device", "auto")),
             compute_type=_env_override_str("model_compute_type", model.get("compute_type", "auto")),
-            default_format=_env_override_str(
-                "output_default_format", output.get("default_format", "json")
-            ),
             sample_rate=_env_override_int("audio_sample_rate", audio.get("sample_rate", 16000)),
             vad_filter=_env_override_bool("audio_vad_filter", audio.get("vad_filter", True)),
             language=_env_override_str(
@@ -213,9 +206,6 @@ class Settings:
         model["device"] = self.device
         model["compute_type"] = self.compute_type
 
-        output = _section("output")
-        output["default_format"] = self.default_format
-
         audio = _section("audio")
         audio["sample_rate"] = self.sample_rate
         audio["vad_filter"] = self.vad_filter
@@ -250,12 +240,6 @@ class Settings:
         valid_devices = {"auto", "cpu", "cuda"}
         if self.device not in valid_devices:
             raise ConfigError(f"Invalid device '{self.device}'. Must be one of: {valid_devices}")
-
-        valid_formats = {"json", "srt", "txt"}
-        if self.default_format not in valid_formats:
-            raise ConfigError(
-                f"Invalid default_format '{self.default_format}'. Must be one of: {valid_formats}"
-            )
 
         if self.sample_rate < 8000 or self.sample_rate > 48000:
             raise ConfigError("sample_rate must be between 8000 and 48000 Hz")

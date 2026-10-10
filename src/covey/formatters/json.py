@@ -48,7 +48,7 @@ class JsonFormatter(Formatter):
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     def file_extension(self) -> str:
-        return "json"
+        return "covey"
 
     @staticmethod
     def parse(text: str) -> TranscriptionResult:

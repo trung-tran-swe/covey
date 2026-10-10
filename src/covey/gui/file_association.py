@@ -4,7 +4,7 @@ Audio and transcription files are expected to share the same file name
 (stem) and live in the same folder; only the extension differs.  When one
 is opened, the matching sibling is looked up using a preference order:
 
-    transcription: .json, .srt, .txt
+    transcription: .covey
     audio:         .wav, .m4a, .mp4
 """
 
@@ -12,8 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Extension preference order — first match wins.
-TRANSCRIPT_EXTENSIONS: tuple[str, ...] = (".json", ".srt", ".txt")
+TRANSCRIPT_EXTENSIONS: tuple[str, ...] = (".covey",)
 AUDIO_EXTENSIONS: tuple[str, ...] = (".wav", ".m4a", ".mp4")
 
 
