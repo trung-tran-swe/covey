@@ -45,8 +45,8 @@ def main() -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
     # 1. Load settings (also loads .env from current working directory)
-    from covey.config import Settings
     from covey.config.logging_setup import configure_logging
+    from covey.config.settings import Settings
 
     try:
         settings = Settings.load()

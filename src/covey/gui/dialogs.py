@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from covey.config import (
+from covey.config.settings import (
     DEFAULT_SUMMARY_PROMPTS,
     Settings,
     save_hf_token_to_env,
@@ -383,12 +383,44 @@ class SummarizeDialog(QDialog):
             self._summary = ""
             self._output.clear()
 
+    def _sync_summary_types(self) -> None:
+        """Refresh the summary-type list from the current (live) settings.
+
+        Picks up summary types added or renamed in Settings while the dialog
+        stays open, while preserving the current selection when it still
+        exists. Falls back to the first type (loading its file) when the
+        previously selected type is gone.
+        """
+        prompts = self._settings.llm_summary_prompts or DEFAULT_SUMMARY_PROMPTS
+        names = list(prompts)
+        existing = [self._type_combo.itemText(i) for i in range(self._type_combo.count())]
+        if existing == names:
+            return
+
+        current = self._type_combo.currentText()
+        self._type_combo.blockSignals(True)
+        self._type_combo.clear()
+        self._type_combo.addItems(names)
+        index = self._type_combo.findText(current)
+        self._type_combo.setCurrentIndex(index if index >= 0 else 0)
+        self._type_combo.blockSignals(False)
+        if index < 0:
+            self._on_type_changed(self._type_combo.currentText())
+
     # ------------------------------------------------------------------
     # Slots
     # ------------------------------------------------------------------
 
     def _on_summarize(self) -> None:
-        """Send the transcript + selected prompt to the LLM on a background thread."""
+        """Send the transcript + selected prompt to the LLM on a background thread.
+
+        The LLM configuration (base URL, API key, model, summary prompts) is
+        read from the live :class:`Settings` at request time, so changes made
+        in Settings → Preferences while this dialog stays open take effect.
+        """
+        # Reflect summary types added or renamed in Settings after opening.
+        self._sync_summary_types()
+
         base_url = self._settings.llm_base_url.strip()
         api_key = self._settings.llm_api_key
         model = self._settings.llm_model.strip()
@@ -402,7 +434,8 @@ class SummarizeDialog(QDialog):
             return
 
         type_name = self._type_combo.currentText()
-        prompt = self._settings.llm_summary_prompts.get(type_name, "")
+        prompts = self._settings.llm_summary_prompts or DEFAULT_SUMMARY_PROMPTS
+        prompt = prompts.get(type_name, "")
 
         # Remember what is currently shown so a failed request can restore it.
         self._previous_summary = self._summary

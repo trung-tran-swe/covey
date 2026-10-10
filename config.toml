@@ -6,10 +6,6 @@ device = "auto"
 # Compute type: auto, float16, int8_float16, int8
 compute_type = "auto"
 
-[output]
-# Default export format: txt, json, srt
-default_format = "json"
-
 [audio]
 # Target sample rate in Hz
 sample_rate = 16000

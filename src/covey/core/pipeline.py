@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-from covey.config import Settings
+from covey.config.settings import Settings
 from covey.core import TranscriptionResult
 from covey.core.alignment import align_segments
 from covey.core.audio import AudioLoader

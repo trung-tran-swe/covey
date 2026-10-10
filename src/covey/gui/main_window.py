@@ -1,7 +1,9 @@
 """Main window — the primary GUI for Covey."""
 
+
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QThread, QTimer
@@ -20,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from covey import __version__
-from covey.config import Settings
+from covey.config.settings import Settings
 from covey.core import SegmentData, TranscriptionResult, format_timestamp
 from covey.core.pipeline import PipelineSignals, PipelineWorker
 from covey.formatters.json import JsonFormatter
@@ -32,6 +34,8 @@ from covey.gui.file_association import (
     find_sibling,
 )
 from covey.gui.widgets import AudioPlayer, ProgressPanel, TranscriptView
+
+logger = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
@@ -79,7 +83,7 @@ class MainWindow(QMainWindow):
         main_layout = QVBoxLayout(central)
         main_layout.setSpacing(8)
 
-        # --- Action bar (Start / Stop  ...  Format / Export) ---
+        # --- Action bar (Start / Stop  ...  speaker filter) ---
         action_layout = QHBoxLayout()
 
         self._start_btn = QPushButton("Start")
@@ -89,7 +93,6 @@ class MainWindow(QMainWindow):
         action_layout.addWidget(self._start_btn)
         self._start_btn.setEnabled(False)  # disabled until an audio file is selected
 
-        # self._stop_btn = QPushButton("⏹ Stop")
         self._stop_btn = QPushButton("Stop")
         self._stop_btn.setObjectName("stopButton")
         self._stop_btn.setToolTip("Stop transcription or playback")
@@ -109,13 +112,6 @@ class MainWindow(QMainWindow):
         self._speaker_combo.setVisible(False)
 
         action_layout.addStretch()
-
-        self._export_btn = QPushButton("Export")
-        self._export_btn.setObjectName("exportButton")
-        self._export_btn.setToolTip("Export the current transcription")
-        self._export_btn.clicked.connect(self._on_export)
-        self._export_btn.setEnabled(False)
-        action_layout.addWidget(self._export_btn)
 
         main_layout.addLayout(action_layout)
 
@@ -156,9 +152,6 @@ class MainWindow(QMainWindow):
         self._open_action.setToolTip("Open an audio recording and its transcription")
         self._import_action = file_menu.addAction("&Import...", self._on_import)
         self._import_action.setToolTip("Import a transcription and its audio recording")
-        self._export_action = file_menu.addAction("&Export...", self._on_export)
-        self._export_action.setToolTip("Export the current transcription")
-        self._export_action.setEnabled(False)
         self._summarize_action = file_menu.addAction("&Summarize...", self._on_summarize)
         self._summarize_action.setToolTip("Summarize the current transcription with an LLM")
         self._summarize_action.setEnabled(False)
@@ -303,9 +296,7 @@ class MainWindow(QMainWindow):
         self.current_result = result
         self._transcription_path = str(path)
         self._transcript_view.load_result(result)
-        self._export_btn.setEnabled(True)
-        self._export_action.setEnabled(True)
-        self._summarize_action.setEnabled(True)
+        self._update_action_states()
         self._refresh_speaker_combo()
         return result
 
@@ -315,9 +306,7 @@ class MainWindow(QMainWindow):
         self.current_result = None
         self._transcription_path = None
         self._transcript_view.clear()
-        self._export_btn.setEnabled(False)
-        self._export_action.setEnabled(False)
-        self._summarize_action.setEnabled(False)
+        self._update_action_states()
         if self._speaker_label is not None:
             self._speaker_label.setVisible(False)
         if self._speaker_combo is not None:
@@ -331,26 +320,53 @@ class MainWindow(QMainWindow):
         self._file_name_label.setToolTip(str(path))
         self._file_name_label.setVisible(True)
         self._audio_player.set_source(str(path))
-        self._start_btn.setEnabled(True)
+        self._update_action_states()
 
     def _close_audio(self) -> None:
         """Discard the currently opened audio file, if any."""
         self._stop_playback()
         self._file_path = None
         self._file_name_label.setVisible(False)
-        self._start_btn.setEnabled(False)
+        self._update_action_states()
+
+    def _update_action_states(self) -> None:
+        """Re-evaluate the toolbar and File-menu action enabled states.
+
+        Centralizes the enable/disable logic so the actions compose correctly
+        across playback, pipeline, and summarization state instead of one
+        concern overwriting another. While the summarize dialog is open
+        (``self._summarize_dialog``) the actions that must not run concurrently
+        with it stay disabled: Start, File/Open, File/Import, and
+        File/Summarize.
+        """
+        playing = self._playing
+        processing = (
+            self._worker_thread is not None and self._worker_thread.isRunning()
+        )
+        has_result = self.current_result is not None
+        locked = self._summarize_dialog is not None  # True while the summarize dialog is open
+        busy = playing or processing or locked
+
+        logger.debug(
+            "Updating action states: playing=%s, processing=%s, locked=%s, has_result=%s, busy=%s",
+            self._playing,
+            processing,
+            locked,
+            has_result,
+            busy
+        )
+
+        self._start_btn.setEnabled(self._file_path is not None and not busy)
+        self._stop_btn.setEnabled(playing or processing)
+
+        self._open_action.setEnabled(not playing and not locked)
+        self._import_action.setEnabled(not playing and not locked)
+        self._summarize_action.setEnabled(has_result and not processing and not locked)
 
     def _set_playback_state(self, playing: bool) -> None:
         """Lock non-playback actions while audio is active and restore them afterwards."""
         self._playing = playing
-        
-        self._start_btn.setEnabled(self._file_path is not None and not playing)
-        self._stop_btn.setEnabled(playing)
-        self._export_btn.setEnabled(self.current_result is not None and not playing)
-
-        self._open_action.setEnabled(not playing)
-        self._import_action.setEnabled(not playing)
-        self._export_action.setEnabled(self.current_result is not None and not playing)
+        self._update_action_states()
 
     def _stop_playback(self) -> None:
         """Stop any active audio playback and clear its UI state."""
@@ -379,15 +395,36 @@ class MainWindow(QMainWindow):
                 return Path(path).parent
         return Path.home()
 
-    def _export_default_name(self, ext: str) -> str:
-        """Default export file name — the opened audio's stem with *ext*.
+    def _default_transcription_path(self) -> Path | None:
+        """Path of the default transcription file for the open audio.
 
-        Falls back to the transcription's stem, then to ``transcript``.
+        The file shares the recording's name (stem) and folder, using the
+        ``.covey`` JSON extension. Returns ``None`` when no audio is open.
         """
-        for path in (self._file_path, self._transcription_path):
-            if path:
-                return f"{Path(path).stem}.{ext}"
-        return f"transcript.{ext}"
+        if not self._file_path:
+            return None
+        return Path(self._file_path).with_suffix(f".{JsonFormatter().file_extension()}")
+
+    def _save_transcription(self) -> Path | None:
+        """Persist the current result to its default transcription file.
+
+        Called automatically once a transcription finishes so the result is
+        saved next to the recording without prompting. Returns the written
+        path, or ``None`` when there is nothing to save or the write fails.
+        """
+        if self.current_result is None:
+            return None
+        path = self._default_transcription_path()
+        if path is None:
+            return None
+        try:
+            path.write_text(JsonFormatter().format(self.current_result), encoding="utf-8")
+        except OSError as e:
+            QMessageBox.critical(self, "Save Error", f"Could not save transcription: {e}")
+            return None
+        self._transcription_path = str(path)
+        logger.info("Saved transcription to %s", path)
+        return path
 
     # ------------------------------------------------------------------
     # Slots — pipeline
@@ -406,11 +443,6 @@ class MainWindow(QMainWindow):
             self._audio_player.stop()
             self._playing = False
 
-        self._start_btn.setEnabled(False)
-        self._stop_btn.setEnabled(True)
-        self._export_btn.setEnabled(False)
-        self._export_action.setEnabled(False)
-        self._summarize_action.setEnabled(False)
         self._transcript_view.clear()
         # Hide speaker filter during processing
         if self._speaker_label:
@@ -447,25 +479,26 @@ class MainWindow(QMainWindow):
         self._worker_thread.started.connect(self._worker.run)
         self._worker_thread.start()
 
+        self._update_action_states()
         self._status_bar.showMessage("Processing...")
 
     def _on_stop(self) -> None:
         """Stop the active audio playback, or cancel the running pipeline."""
         # Stop audio playback if active
         if self._playing:
-            self._audio_player.stop()
             self._playing = False
+            self._audio_player.stop()
             self._playback_poll_timer.stop()
             self._highlighted_row = None
             self._transcript_view.highlight_row(None)
-            self._stop_btn.setEnabled(False)
+            self._set_playback_state(False)
             self._status_bar.showMessage("Playback stopped")
             return
 
         # Otherwise, cancel the running pipeline
         if self._worker is not None:
             self._worker.cancel()
-        self._stop_btn.setEnabled(False)
+        self._set_playback_state(False)
         self._status_bar.showMessage("Stopping...")
 
     def _on_stage_changed(self, stage: str) -> None:
@@ -494,9 +527,11 @@ class MainWindow(QMainWindow):
         self._transcript_view.load_result(result)
         speakeers_info = f"{result.num_speakers or 0} speakers, " if result.num_speakers else ""
         note = " (no speaker labels)" if self._diarization_skipped else ""
+        saved = self._save_transcription()
+        saved_note = f"  |  Saved to {saved.name}" if saved is not None else ""
         self._status_bar.showMessage(
             f"Done — {speakeers_info}{len(result.segments)} segments, "
-            f"language: {result.language}{note}"
+            f"language: {result.language}{note}{saved_note}"
         )
         # Show speaker filter combo only for diarized transcripts
         self._refresh_speaker_combo()
@@ -512,18 +547,12 @@ class MainWindow(QMainWindow):
 
     def _on_worker_finished(self) -> None:
         self._progress_panel.reset()
-        self._start_btn.setEnabled(self._file_path is not None)
-        self._stop_btn.setEnabled(False)
-        has_result = self.current_result is not None
-        self._export_btn.setEnabled(has_result)
-        self._export_action.setEnabled(has_result)
-        self._summarize_action.setEnabled(has_result)
-
         if self._worker_thread is not None:
             self._worker_thread.quit()
             self._worker_thread.wait()
             self._worker_thread = None
             self._worker = None
+        self._update_action_states()
 
     def _on_worker_cancelled(self) -> None:
         self._status_bar.showMessage("Cancelled")
@@ -612,35 +641,15 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage(self._segment_status_text(seg))
 
     # ------------------------------------------------------------------
-    # Slots — export
+    # Slots — summarization
     # ------------------------------------------------------------------
-
-    def _on_export(self) -> None:
-        if self.current_result is None:
-            return
-
-        formatter = JsonFormatter()
-        content = formatter.format(self.current_result)
-
-        default_name = self._export_default_name(formatter.file_extension())
-        file_path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Transcript",
-            str(self._current_folder() / default_name),
-            f"*.{formatter.file_extension()}",
-        )
-        if file_path:
-            try:
-                Path(file_path).write_text(content, encoding="utf-8")
-                self._status_bar.showMessage(f"Exported to {file_path}")
-            except OSError as e:
-                QMessageBox.critical(self, "Export Error", f"Could not save file: {e}")
 
     def _on_summarize(self) -> None:
         """Open the summarize dialog for the current transcription.
 
         The dialog is free-floating (non-modal) so the main window stays
-        usable; a single instance is reused while it is still open.
+        usable, but the actions that must not run while summarizing — Start
+        and Open/Import/Summarize — are disabled until it closes.
         """
         if self.current_result is None:
             return
@@ -657,12 +666,14 @@ class MainWindow(QMainWindow):
         dialog = SummarizeDialog(self.settings, transcript, self, base_path=base_path)
         dialog.finished.connect(self._on_summarize_dialog_finished)
         self._summarize_dialog = dialog
+        self._update_action_states()
         dialog.show()
 
     def _on_summarize_dialog_finished(self, _result: int) -> None:
-        """Drop the dialog reference once it closes, so it can be reopened."""
+        """Drop the dialog reference once it closes and release the action lock."""
         dialog = self._summarize_dialog
         self._summarize_dialog = None
+        self._update_action_states()
         if dialog is not None:
             dialog.deleteLater()
 

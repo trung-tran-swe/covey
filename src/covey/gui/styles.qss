@@ -48,15 +48,6 @@ QPushButton:disabled {
     background-color: #f2c3c9;
 }
 
-#exportButton {
-    background-color: #d1ecf1;
-    color: #0c5460;
-    border-color: #bee5eb;
-}
-#exportButton:hover {
-    background-color: #b8dde5;
-}
-
 #summarizeButton {
     background-color: #d1ecf1;
     color: #0c5460;
@@ -70,7 +61,6 @@ QPushButton:disabled {
    Must come after the :hover rules so it wins when both match. */
 #startButton:disabled,
 #stopButton:disabled,
-#exportButton:disabled,
 #summarizeButton:disabled {
     background-color: #f0f0f0;
     color: #aaaaaa;
