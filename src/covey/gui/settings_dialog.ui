@@ -1,0 +1,327 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>SettingsDialog</class>
+ <widget class="QDialog" name="SettingsDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>560</width>
+    <height>680</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <property name="spacing">
+    <number>18</number>
+   </property>
+   <property name="leftMargin">
+    <number>11</number>
+   </property>
+   <property name="topMargin">
+    <number>11</number>
+   </property>
+   <property name="rightMargin">
+    <number>11</number>
+   </property>
+   <property name="bottomMargin">
+    <number>11</number>
+   </property>
+   <item>
+    <layout class="QVBoxLayout" name="transcriptionSectionLayout">
+     <property name="spacing">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="transcriptionHeaderLabel">
+       <property name="text">
+        <string>Transcription settings</string>
+       </property>
+       <property name="settingsHeading" stdset="0">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <layout class="QFormLayout" name="transcriptionFormLayout">
+       <item row="0" column="0">
+        <widget class="QLabel" name="modelSizeLabel">
+         <property name="text">
+          <string>Whisper model size:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QComboBox" name="modelSizeComboBox">
+         <property name="toolTip">
+          <string>Whisper model used for transcription.</string>
+         </property>
+         <item>
+          <property name="text">
+           <string>tiny</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>base</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>small</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>medium</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>large-v3</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="deviceLabel">
+         <property name="text">
+          <string>Device:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QComboBox" name="deviceComboBox">
+         <property name="toolTip">
+          <string>'auto' uses the GPU when one is available, otherwise the CPU.</string>
+         </property>
+         <item>
+          <property name="text">
+           <string>auto</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>cpu</string>
+          </property>
+         </item>
+         <item>
+          <property name="text">
+           <string>cuda</string>
+          </property>
+         </item>
+        </widget>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="Line" name="settingsSeparator1">
+     <property name="orientation">
+      <enum>Qt::Orientation::Horizontal</enum>
+     </property>
+     <property name="settingsSeparator" stdset="0">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QVBoxLayout" name="diarizationSectionLayout">
+     <property name="spacing">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="diarizationHeaderLabel">
+       <property name="text">
+        <string>Diarization settings</string>
+       </property>
+       <property name="settingsHeading" stdset="0">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <layout class="QFormLayout" name="diarizationFormLayout">
+       <item row="0" column="0">
+        <widget class="QLabel" name="hfTokenLabel">
+         <property name="text">
+          <string>HuggingFace token:</string>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QLineEdit" name="hfTokenLineEdit">
+         <property name="toolTip">
+          <string>HuggingFace token for speaker diarization (pyannote models).
+Get one at https://huggingface.co/settings/tokens</string>
+         </property>
+         <property name="echoMode">
+          <enum>QLineEdit::EchoMode::Password</enum>
+         </property>
+         <property name="placeholderText">
+          <string>hf_...</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="Line" name="settingsSeparator2">
+     <property name="orientation">
+      <enum>Qt::Orientation::Horizontal</enum>
+     </property>
+     <property name="settingsSeparator" stdset="0">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QVBoxLayout" name="summarizationSectionLayout">
+     <property name="spacing">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="summarizationHeaderLabel">
+       <property name="text">
+        <string>Summarization settings</string>
+       </property>
+       <property name="settingsHeading" stdset="0">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <layout class="QGridLayout" name="summarizationGridLayout">
+       <property name="verticalSpacing">
+        <number>6</number>
+       </property>
+       <item row="0" column="0" colspan="2">
+        <widget class="QLabel" name="llmHeaderLabel">
+         <property name="text">
+          <string>LLM (OpenAI compatible)</string>
+         </property>
+         <property name="settingsHeading" stdset="0">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="llmUrlLabel">
+         <property name="text">
+          <string>LLM URL</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QLineEdit" name="llmUrlLineEdit">
+         <property name="toolTip">
+          <string>Base URL of an OpenAI-compatible API — e.g. OpenAI, Azure OpenAI,
+Ollama (http://localhost:11434/v1), LM Studio, vLLM, ...</string>
+         </property>
+         <property name="placeholderText">
+          <string>https://api.openai.com/v1</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="apiKeyLabel">
+         <property name="text">
+          <string>API Key</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="1">
+        <widget class="QLineEdit" name="apiKeyLineEdit">
+         <property name="toolTip">
+          <string>API key for the LLM provider.</string>
+         </property>
+         <property name="echoMode">
+          <enum>QLineEdit::EchoMode::Password</enum>
+         </property>
+         <property name="placeholderText">
+          <string>sk-...</string>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="0">
+        <widget class="QLabel" name="modelLabel">
+         <property name="text">
+          <string>Model</string>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="1">
+        <widget class="QLineEdit" name="modelLineEdit">
+         <property name="toolTip">
+          <string>Model name, e.g. gpt-4o-mini or llama3</string>
+         </property>
+         <property name="placeholderText">
+          <string>gpt-4o-mini</string>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="0" colspan="2">
+        <widget class="QLabel" name="summaryTypesHeaderLabel">
+         <property name="text">
+          <string>Summary Types</string>
+         </property>
+         <property name="settingsHeading" stdset="0">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+       <item row="5" column="0">
+        <widget class="QLabel" name="summaryTypeLabel">
+         <property name="text">
+          <string>Type</string>
+         </property>
+        </widget>
+       </item>
+       <item row="5" column="1">
+        <widget class="QComboBox" name="summaryTypeComboBox">
+         <property name="toolTip">
+          <string>Summary type whose prompt is edited below.</string>
+         </property>
+        </widget>
+       </item>
+       <item row="6" column="0">
+        <widget class="QLabel" name="promptLabel">
+         <property name="text">
+          <string>Prompt</string>
+         </property>
+        </widget>
+       </item>
+       <item row="6" column="1">
+        <widget class="QPlainTextEdit" name="promptPlainTextEdit">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>120</height>
+          </size>
+         </property>
+         <property name="placeholderText">
+          <string>Prompt for the selected summary type — sent to the LLM with the transcript.</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::StandardButton::Cancel|QDialogButtonBox::StandardButton::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
