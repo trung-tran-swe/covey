@@ -113,8 +113,6 @@ class MainWindow(QMainWindow):
         self._speaker_label.setVisible(False)
         self._speaker_combo.setVisible(False)
 
-        action_layout.addStretch()
-
         main_layout.addLayout(action_layout)
 
         # --- Transcript view ---

@@ -66,36 +66,23 @@ class SummarizeDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
-        # --- Summary type choice ---
+        # --- Summary type choice and action ---
+        # The combo and button share one row. The stretch between them is a
+        # dynamic gap: it absorbs the extra width as the dialog is resized,
+        # keeping the combo left-aligned and the button right-aligned.
         type_row = QHBoxLayout()
-        type_row.addWidget(QLabel("Summary type:"))
+        self._summarize_btn = QPushButton("Summarize")
+        self._summarize_btn.setObjectName("summarizeButton")
+        self._summarize_btn.clicked.connect(self._on_summarize)
+        type_row.addWidget(self._summarize_btn)
+
         self._type_combo = QComboBox()
         prompts = settings.llm_summary_prompts or DEFAULT_SUMMARY_PROMPTS
         for name in prompts:
             self._type_combo.addItem(name)
         self._type_combo.setCurrentIndex(0)  # the default is selected
-        type_row.addWidget(self._type_combo, 1)
-        layout.addLayout(type_row)
-
-        # --- Action buttons ---
-        btn_row = QHBoxLayout()
-        self._summarize_btn = QPushButton("Summarize")
-        self._summarize_btn.setObjectName("summarizeButton")
-        self._summarize_btn.clicked.connect(self._on_summarize)
-        btn_row.addWidget(self._summarize_btn)
-
-        btn_row.addStretch()
-
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(self.reject)
-        btn_row.addWidget(close_btn)
-        layout.addLayout(btn_row)
-
-        # --- Output: Markdown preview ---
-        self._output = QTextEdit()
-        self._output.setReadOnly(True)
-        self._output.setPlaceholderText("The summary will appear here as a Markdown preview.")
-        layout.addWidget(self._output, 1)
+        type_row.addWidget(self._type_combo)
+        type_row.addStretch(1)
 
         # --- Elapsed-time counter (bottom) ---
         # Runs and is visible only while a summarization request is in flight.
@@ -104,9 +91,18 @@ class SummarizeDialog(QDialog):
         self._elapsed_label.setObjectName("elapsedLabel")
         self._elapsed_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self._elapsed_label.hide()
-        layout.addWidget(self._elapsed_label)
+        type_row.addWidget(self._elapsed_label)
+        # Timer for updating the elapsed time label
         self._elapsed_timer = QTimer(self)
         self._elapsed_timer.timeout.connect(self._on_elapsed_tick)
+
+        layout.addLayout(type_row)
+
+        # --- Output: Markdown preview ---
+        self._output = QTextEdit()
+        self._output.setReadOnly(True)
+        self._output.setPlaceholderText("The summary will appear here and be saved to <audio>.<summary type>.md")
+        layout.addWidget(self._output, 1)
 
         # Auto-load the summary file for the initially selected type.
         self._type_combo.currentTextChanged.connect(self._on_type_changed)
