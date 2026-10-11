@@ -85,13 +85,18 @@ class SrtFormatter(Formatter):
             if full_text:
                 segments.append(
                     SegmentData(
-                        start=start, end=end, text=full_text,
-                        confidence=1.0, speaker=speaker,
+                        start=start,
+                        end=end,
+                        text=full_text,
+                        confidence=1.0,
+                        speaker=speaker,
                     )
                 )
 
         duration = segments[-1].end if segments else 0.0
         return TranscriptionResult(
-            segments=segments, language="", language_probability=1.0,
+            segments=segments,
+            language="",
+            language_probability=1.0,
             duration=duration,
         )

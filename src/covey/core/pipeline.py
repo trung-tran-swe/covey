@@ -61,10 +61,10 @@ class PipelineWorker(QObject):
     """
 
     def __init__(
-            self,
-            audio_file: str,
-            settings: Settings,
-            signals: PipelineSignals,
+        self,
+        audio_file: str,
+        settings: Settings,
+        signals: PipelineSignals,
     ):
         super().__init__()
         self.audio_file = audio_file
@@ -104,7 +104,6 @@ class PipelineWorker(QObject):
 
             loader = AudioLoader(self.audio_file, self.settings.sample_rate)
             audio, sample_rate = loader.load()
-            duration = audio.shape[0] / sample_rate if sample_rate > 0 else 0.0
             self.signals.progress.emit(10, 100)
 
             if self._cancelled:
@@ -136,19 +135,13 @@ class PipelineWorker(QObject):
             def on_transcribe_progress(current_sec: int, total_sec: int) -> None:
                 if total_sec > 0:
                     fraction = current_sec / total_sec
-                    pct = transcribe_start + int(
-                        fraction * (transcribe_end - transcribe_start)
-                    )
+                    pct = transcribe_start + int(fraction * (transcribe_end - transcribe_start))
                     self.signals.progress.emit(pct, 100)
 
             result = transcriber.transcribe(
                 audio,
                 sample_rate=sample_rate,
-                language=(
-                    self.settings.language
-                    if self.settings.language != "auto"
-                    else None
-                ),
+                language=(self.settings.language if self.settings.language != "auto" else None),
                 beam_size=self.settings.beam_size,
                 vad_filter=self.settings.vad_filter,
                 progress_callback=on_transcribe_progress,
@@ -174,23 +167,15 @@ class PipelineWorker(QObject):
                         self.signals.cancelled.emit()
                         return
 
-                    speaker_segments = diarizer.diarize(
-                        waveform=audio, sample_rate=sample_rate
-                    )
+                    speaker_segments = diarizer.diarize(waveform=audio, sample_rate=sample_rate)
                     self.signals.progress.emit(85, 100)
 
                     self.signals.stage_changed.emit(PipelineStage.ALIGNING.value)
-                    result.segments = align_segments(
-                        result.segments, speaker_segments
-                    )
-                    result.num_speakers = len(
-                        {s.speaker for s in result.segments if s.speaker}
-                    )
+                    result.segments = align_segments(result.segments, speaker_segments)
+                    result.num_speakers = len({s.speaker for s in result.segments if s.speaker})
                     self.signals.progress.emit(95, 100)
                 except CoveyError as e:
-                    logger.warning(
-                        "Diarization failed, continuing without speakers: %s", e
-                    )
+                    logger.warning("Diarization failed, continuing without speakers: %s", e)
                     self.signals.diarization_skipped.emit()
             else:
                 logger.info("No HF token — skipping diarization")

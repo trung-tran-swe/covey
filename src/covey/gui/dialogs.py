@@ -38,10 +38,10 @@ class RenameSpeakerDialog(QDialog):
     """Dialog for renaming a speaker label — defaults to this segment only."""
 
     def __init__(
-            self,
-            current_speaker: str | None,
-            other_speakers: set[str] | None = None,
-            parent: QWidget | None = None,
+        self,
+        current_speaker: str | None,
+        other_speakers: set[str] | None = None,
+        parent: QWidget | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Rename Speaker")
@@ -250,11 +250,11 @@ class SummarizeDialog(QDialog):
     """
 
     def __init__(
-            self,
-            settings: Settings,
-            transcript: str,
-            parent: QWidget | None = None,
-            base_path: str | None = None,
+        self,
+        settings: Settings,
+        transcript: str,
+        parent: QWidget | None = None,
+        base_path: str | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Summarize Transcript")

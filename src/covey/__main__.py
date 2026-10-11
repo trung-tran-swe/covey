@@ -25,9 +25,9 @@ def _setup_cuda_libs() -> None:
         pattern = os.path.join(base, "nvidia", "*", "lib")
         for lib_dir in sorted(glob.glob(pattern)):
             if lib_dir not in os.environ.get("LD_LIBRARY_PATH", ""):
-                os.environ["LD_LIBRARY_PATH"] = os.environ.get(
-                    "LD_LIBRARY_PATH", ""
-                ) + os.pathsep + lib_dir
+                os.environ["LD_LIBRARY_PATH"] = (
+                    os.environ.get("LD_LIBRARY_PATH", "") + os.pathsep + lib_dir
+                )
 
 
 def main() -> None:

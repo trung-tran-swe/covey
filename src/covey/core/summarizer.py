@@ -25,12 +25,12 @@ class LLMError(RuntimeError):
 
 
 def summarize_transcript(
-        base_url: str,
-        api_key: str,
-        model: str,
-        prompt: str,
-        transcript: str,
-        timeout: float = 120.0,
+    base_url: str,
+    api_key: str,
+    model: str,
+    prompt: str,
+    transcript: str,
+    timeout: float = 120.0,
 ) -> str:
     """Send *transcript* to the LLM and return the generated summary text.
 
@@ -105,14 +105,14 @@ class SummarizeWorker(QObject):
     """
 
     def __init__(
-            self,
-            base_url: str,
-            api_key: str,
-            model: str,
-            prompt: str,
-            transcript: str,
-            signals: SummarizeSignals,
-            timeout: float = 120.0,
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        prompt: str,
+        transcript: str,
+        signals: SummarizeSignals,
+        timeout: float = 120.0,
     ):
         super().__init__()
         self.signals = signals

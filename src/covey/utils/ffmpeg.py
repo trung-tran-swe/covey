@@ -74,8 +74,8 @@ def get_audio_duration(path: str | Path) -> float:
 
 
 def decode_audio_to_array(
-        path: str | Path,
-        sample_rate: int = 16000,
+    path: str | Path,
+    sample_rate: int = 16000,
 ) -> tuple[np.ndarray, int]:
     """Decode an audio file to a mono float32 numpy array at the given sample rate.
 

@@ -59,16 +59,21 @@ class JsonFormatter(Formatter):
         for s in data.get("segments", []):
             words = [
                 WordData(
-                    text=w["text"], start=w.get("start", s["start"]),
-                    end=w.get("end", s["end"]), probability=w.get("probability", 1.0),
+                    text=w["text"],
+                    start=w.get("start", s["start"]),
+                    end=w.get("end", s["end"]),
+                    probability=w.get("probability", 1.0),
                 )
                 for w in s.get("words", [])
             ]
             segments.append(
                 SegmentData(
-                    start=s["start"], end=s.get("end", s["start"]),
-                    text=s["text"], confidence=s.get("confidence", 1.0),
-                    speaker=s.get("speaker"), words=words,
+                    start=s["start"],
+                    end=s.get("end", s["start"]),
+                    text=s["text"],
+                    confidence=s.get("confidence", 1.0),
+                    speaker=s.get("speaker"),
+                    words=words,
                 )
             )
 

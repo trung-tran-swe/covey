@@ -56,13 +56,18 @@ class TxtFormatter(Formatter):
             if seg_text:
                 segments.append(
                     SegmentData(
-                        start=start, end=start, text=seg_text,
-                        confidence=1.0, speaker=speaker,
+                        start=start,
+                        end=start,
+                        text=seg_text,
+                        confidence=1.0,
+                        speaker=speaker,
                     )
                 )
 
         duration = segments[-1].start if segments else 0.0
         return TranscriptionResult(
-            segments=segments, language="", language_probability=1.0,
+            segments=segments,
+            language="",
+            language_probability=1.0,
             duration=duration,
         )

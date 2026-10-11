@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 
-from PySide6.QtCore import QEvent, QElapsedTimer, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QElapsedTimer, QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -82,7 +82,7 @@ class TranscriptView(QScrollArea):
 
     def filter_by_speaker(self, speaker: str | None) -> None:
         """Show only segments for the given speaker, or all if *speaker* is None."""
-        if not hasattr(self, '_all_segments') or not self._all_segments:
+        if not hasattr(self, "_all_segments") or not self._all_segments:
             return
         if speaker is None:
             filtered = list(self._all_segments)
@@ -261,9 +261,7 @@ class TranscriptView(QScrollArea):
             speaker_btn.setObjectName("speakerButton")
             speaker_btn.setFlat(True)
             speaker_btn.setCursor(Qt.PointingHandCursor)
-            speaker_btn.clicked.connect(
-                lambda checked=False, r=row: self.speaker_clicked.emit(r)
-            )
+            speaker_btn.clicked.connect(lambda checked=False, r=row: self.speaker_clicked.emit(r))
             self._grid.addWidget(speaker_btn, row, self.COL_SPEAKER, Qt.AlignTop)
             widgets[self.COL_SPEAKER] = speaker_btn
 
@@ -304,9 +302,7 @@ class TranscriptView(QScrollArea):
             speaker_btn.setObjectName("speakerButton")
             speaker_btn.setFlat(True)
             speaker_btn.setCursor(Qt.PointingHandCursor)
-            speaker_btn.clicked.connect(
-                lambda checked=False, r=row: self.speaker_clicked.emit(r)
-            )
+            speaker_btn.clicked.connect(lambda checked=False, r=row: self.speaker_clicked.emit(r))
             self._grid.addWidget(speaker_btn, row, self.COL_SPEAKER, Qt.AlignTop)
             old[self.COL_SPEAKER] = speaker_btn
 

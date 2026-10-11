@@ -78,10 +78,10 @@ class Diarizer:
             raise DiarizationError(f"Failed to load diarization pipeline: {e}") from e
 
     def diarize(
-            self,
-            audio_path: str | Path | None = None,
-            waveform: "np.ndarray | None" = None,
-            sample_rate: int = 16000,
+        self,
+        audio_path: str | Path | None = None,
+        waveform: "np.ndarray | None" = None,
+        sample_rate: int = 16000,
     ) -> list[SpeakerSegment]:
         """Run speaker diarization on an audio file or pre-loaded waveform.
 

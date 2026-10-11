@@ -14,8 +14,8 @@ MIN_OVERLAP_THRESHOLD = 0.1
 
 
 def align_segments(
-        transcript_segments: list[SegmentData],
-        diarization_segments: list[SpeakerSegment],
+    transcript_segments: list[SegmentData],
+    diarization_segments: list[SpeakerSegment],
 ) -> list[SegmentData]:
     """Assign speaker labels to transcription segments based on temporal overlap.
 
@@ -46,9 +46,9 @@ def align_segments(
 
 
 def _find_best_speaker(
-        seg_start: float,
-        seg_end: float,
-        speaker_segments: list[SpeakerSegment],
+    seg_start: float,
+    seg_end: float,
+    speaker_segments: list[SpeakerSegment],
 ) -> str | None:
     """Find the speaker with the most temporal overlap with the given time range.
 
@@ -60,7 +60,7 @@ def _find_best_speaker(
         overlap = _compute_overlap(seg_start, seg_end, spk_seg.start, spk_seg.end)
         if overlap > 0:
             overlap_by_speaker[spk_seg.speaker_id] = (
-                    overlap_by_speaker.get(spk_seg.speaker_id, 0.0) + overlap
+                overlap_by_speaker.get(spk_seg.speaker_id, 0.0) + overlap
             )
 
     if not overlap_by_speaker:
@@ -76,10 +76,10 @@ def _find_best_speaker(
 
 
 def _compute_overlap(
-        a_start: float,
-        a_end: float,
-        b_start: float,
-        b_end: float,
+    a_start: float,
+    a_end: float,
+    b_start: float,
+    b_end: float,
 ) -> float:
     """Compute the overlap duration (seconds) between two time intervals."""
     overlap_start = max(a_start, b_start)
@@ -88,7 +88,7 @@ def _compute_overlap(
 
 
 def _build_speaker_map(
-        speaker_segments: list[SpeakerSegment],
+    speaker_segments: list[SpeakerSegment],
 ) -> dict[str, str]:
     """Map raw speaker IDs to friendly labels, numbered by first appearance.
 

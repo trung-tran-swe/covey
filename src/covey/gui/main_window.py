@@ -271,9 +271,7 @@ class MainWindow(QMainWindow):
         parsers = {
             ".covey": JsonFormatter.parse,
         }
-        parser = next(
-            (p for ext, p in parsers.items() if name.endswith(ext)), None
-        )
+        parser = next((p for ext, p in parsers.items() if name.endswith(ext)), None)
         if parser is None:
             QMessageBox.warning(
                 self,
@@ -340,9 +338,7 @@ class MainWindow(QMainWindow):
         File/Summarize.
         """
         playing = self._playing
-        processing = (
-                self._worker_thread is not None and self._worker_thread.isRunning()
-        )
+        processing = self._worker_thread is not None and self._worker_thread.isRunning()
         has_result = self.current_result is not None
         locked = self._summarize_dialog is not None  # True while the summarize dialog is open
         busy = playing or processing or locked
@@ -353,7 +349,7 @@ class MainWindow(QMainWindow):
             processing,
             locked,
             has_result,
-            busy
+            busy,
         )
 
         self._start_btn.setEnabled(self._file_path is not None and not busy)
@@ -746,7 +742,7 @@ class MainWindow(QMainWindow):
 
         result = self.current_result
         has_diarization = (
-                result is not None and result.segments and any(s.speaker for s in result.segments)
+            result is not None and result.segments and any(s.speaker for s in result.segments)
         )
 
         if not has_diarization:

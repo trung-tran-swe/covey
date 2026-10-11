@@ -26,10 +26,10 @@ class Transcriber:
     CPU_FALLBACK_COMPUTE = "int8"
 
     def __init__(
-            self,
-            model_size: str = "large-v3",
-            device: str = "auto",
-            compute_type: str = "auto",
+        self,
+        model_size: str = "large-v3",
+        device: str = "auto",
+        compute_type: str = "auto",
     ):
         self.model_size = model_size
         self.device = device
@@ -57,9 +57,7 @@ class Transcriber:
             self._load_on_device(WhisperModel, resolved_device, resolved_compute)
         except Exception as e:
             if resolved_device == "cuda":
-                logger.warning(
-                    "CUDA failed (%s), falling back to CPU", e
-                )
+                logger.warning("CUDA failed (%s), falling back to CPU", e)
                 reason = f"GPU unavailable ({self._summarize_cuda_failure(e)}) — using CPU"
                 resolved_device, resolved_compute = self._cpu_device_fallback()
                 # _cpu_device_fallback records a model downgrade, if any.
@@ -67,9 +65,7 @@ class Transcriber:
                     f"{reason}; {self.fallback_reason}" if self.fallback_reason else reason
                 )
                 try:
-                    self._load_on_device(
-                        WhisperModel, resolved_device, resolved_compute
-                    )
+                    self._load_on_device(WhisperModel, resolved_device, resolved_compute)
                 except Exception as e2:
                     raise TranscriptionError(
                         f"Failed to load Whisper model '{self.model_size}' "
@@ -81,9 +77,7 @@ class Transcriber:
                     f"on {resolved_device}/{resolved_compute}: {e}"
                 ) from e
 
-    def _load_on_device(
-            self, whisper_model_cls: object, device: str, compute_type: str
-    ) -> None:
+    def _load_on_device(self, whisper_model_cls: object, device: str, compute_type: str) -> None:
         """Load model and run a smoke test to verify the device works."""
         logger.info(
             "Loading Whisper model: size=%s device=%s compute=%s",
@@ -111,18 +105,16 @@ class Transcriber:
                 logger.info("CUDA smoke test passed (no speech)")
             except Exception as e:
                 self._model = None
-                raise TranscriptionError(
-                    f"CUDA smoke test failed: {e}"
-                ) from e
+                raise TranscriptionError(f"CUDA smoke test failed: {e}") from e
 
     def transcribe(
-            self,
-            audio: np.ndarray,
-            sample_rate: int = 16000,
-            language: str | None = None,
-            beam_size: int = 5,
-            vad_filter: bool = True,
-            progress_callback: Callable[[int, int], None] | None = None,
+        self,
+        audio: np.ndarray,
+        sample_rate: int = 16000,
+        language: str | None = None,
+        beam_size: int = 5,
+        vad_filter: bool = True,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> TranscriptionResult:
         """Transcribe audio and return a TranscriptionResult.
 
