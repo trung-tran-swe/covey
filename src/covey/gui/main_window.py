@@ -589,6 +589,11 @@ class MainWindow(QMainWindow):
 
     def _on_speaker_clicked(self, index: int) -> None:
         """Open rename dialog for the clicked speaker."""
+        # TODO: should define macro states for the app and util funcs to check
+        if self._summarize_dialog is not None:
+            self._status_bar.showMessage("Cannot rename speakers while summarizing")
+            return  # don't allow renaming while summarizing
+
         seg = self._transcript_view.get_segment(index)
         if seg is None:
             return
