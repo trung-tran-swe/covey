@@ -12,7 +12,7 @@ from covey.config.settings import Settings
 from covey.core.alignment import align_segments
 from covey.core.audio import AudioLoader
 from covey.core.dataclasses import TranscriptionResult
-from covey.core.diarization import Diarizer
+from covey.core.diarizer import Diarizer
 from covey.core.transcriber import Transcriber
 from covey.utils.exceptions import CoveyError
 from covey.utils.ffmpeg import check_ffmpeg

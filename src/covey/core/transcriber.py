@@ -149,7 +149,7 @@ class Transcriber:
                 language=language,
                 beam_size=beam_size,
                 vad_filter=vad_filter,
-                word_timestamps=True,
+                word_timestamps=False,
             )
 
             duration = audio.shape[0] / sample_rate if sample_rate > 0 else 0.0

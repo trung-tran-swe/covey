@@ -9,7 +9,7 @@ from pathlib import Path
 import huggingface_hub
 import numpy as np
 import torch
-from pyannote.pipeline import Pipeline
+from pyannote.audio import Pipeline
 
 from covey.core.dataclasses import SpeakerSegment
 from covey.utils.exceptions import DiarizationError
