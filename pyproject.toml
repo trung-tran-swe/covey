@@ -16,6 +16,10 @@ dependencies = [
     "pyyaml>=6.0",
     "tomli>=2.0; python_version < '3.11'",
     "tomlkit>=0.13",
+    # CUDA 12 runtime used by ctranslate2's Linux GPU build. It is preloaded by
+    # covey.__main__ so faster-whisper can use the GPU without a system CUDA 12
+    # toolkit installed. Linux-only: the wheel has no other platform builds.
+    "nvidia-cublas-cu12>=12.2; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]
