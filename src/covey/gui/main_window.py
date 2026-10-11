@@ -27,12 +27,14 @@ from covey.core.pipeline import PipelineSignals, PipelineWorker
 from covey.core.timestamps import format_timestamp
 from covey.formatters.json import JsonFormatter
 from covey.formatters.text import TxtFormatter
-from covey.gui.dialogs import RenameSpeakerDialog, SettingsDialog, SummarizeDialog
 from covey.gui.file_association import (
     AUDIO_EXTENSIONS,
     TRANSCRIPT_EXTENSIONS,
     find_sibling,
 )
+from covey.gui.rename_speaker_dialog import RenameSpeakerDialog
+from covey.gui.settings_dialog import SettingsDialog
+from covey.gui.summarize_dialog import SummarizeDialog
 from covey.gui.widgets import AudioPlayer, ProgressPanel, TranscriptView
 
 logger = logging.getLogger(__name__)
