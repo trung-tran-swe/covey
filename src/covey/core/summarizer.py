@@ -15,8 +15,11 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 # Hard-coded instruction appended to every summarization request (system role).
 MARKDOWN_INSTRUCTION = (
-    "Return the summary in Markdown format with a short title for the transcript "
-    "and the name of participants after the title."
+    "Summarize the following transcript in Markdown format with "
+    "a short title for the transcript, "
+    "then the name of participants after the title, "
+    "then with a horizontal rule separating from the rest. "
+    "Use '-' for bullet points, and '```' for code blocks. "
 )
 
 

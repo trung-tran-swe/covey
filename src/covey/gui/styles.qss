@@ -128,6 +128,17 @@ QPushButton:disabled {
     padding-left: 8px;
 }
 
+/* --- Summarize dialog --- */
+
+/* Markdown preview editor. The rendered Markdown inside it is styled by
+   markdown.css through the QTextDocument — QSS cannot reach document content. */
+#summaryOutput {
+    background-color: #ffffff;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    padding: 8px;
+}
+
 /* --- Settings dialog --- */
 
 /* Section headings ("Transcription settings", "LLM (OpenAI compatible)", ...)

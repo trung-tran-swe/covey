@@ -22,6 +22,20 @@ from PySide6.QtWidgets import (
 from covey.config.settings import DEFAULT_SUMMARY_PROMPTS, Settings
 from covey.core.summarizer import SummarizeSignals, SummarizeWorker
 
+MARKDOWN_CSS_PATH = Path(__file__).with_name("markdown.css")
+
+
+def _load_markdown_css() -> str:
+    """Read the Markdown preview stylesheet from the package directory.
+
+    The CSS styles the preview's QTextDocument, not the widget, so it cannot
+    live in styles.qss (which only reaches widget chrome).
+    """
+    try:
+        return MARKDOWN_CSS_PATH.read_text(encoding="utf-8")
+    except OSError as e:
+        raise RuntimeError(f"Could not read Markdown stylesheet: {MARKDOWN_CSS_PATH}") from e
+
 
 class SummarizeDialog(QDialog):
     """Summarize the current transcript with an OpenAI-compatible LLM.
@@ -99,9 +113,13 @@ class SummarizeDialog(QDialog):
         layout.addLayout(type_row)
 
         # --- Output: Markdown preview ---
+        self._markdown_css = _load_markdown_css()
         self._output = QTextEdit()
+        self._output.setObjectName("summaryOutput")
         self._output.setReadOnly(True)
-        self._output.setPlaceholderText("The summary will appear here and be saved to <audio>.<summary type>.md")
+        self._output.setPlaceholderText(
+            "The summary will appear here and be saved to <audio>.<summary type>.md"
+        )
         layout.addWidget(self._output, 1)
 
         # Auto-load the summary file for the initially selected type.
@@ -112,6 +130,24 @@ class SummarizeDialog(QDialog):
         saved = QSettings().value("summarize_dialog/geometry")
         if saved is not None:
             self.restoreGeometry(saved)
+
+    # ------------------------------------------------------------------
+    # Markdown preview
+    # ------------------------------------------------------------------
+
+    def _set_markdown(self, text: str) -> None:
+        """Render *text* in the preview editor with the document CSS applied."""
+        doc = self._output.document()
+        doc.setDefaultStyleSheet(self._markdown_css)
+        if not text:
+            doc.clear()
+            return
+        doc.setMarkdown(text)
+        # Qt's Markdown importer writes character formats directly and drops the
+        # document stylesheet, so re-parse the generated HTML for the CSS to
+        # apply. The dialog keeps the Markdown source itself for saving, so the
+        # document's HTML representation is only ever used for display.
+        doc.setHtml(doc.toHtml())
 
     # ------------------------------------------------------------------
     # Summary file handling
@@ -162,7 +198,7 @@ class SummarizeDialog(QDialog):
                 self._output.clear()
                 return
             self._summary = content
-            self._output.setMarkdown(content)
+            self._set_markdown(content)
             self._loaded_file = file_path
         else:
             self._summary = ""
@@ -228,7 +264,7 @@ class SummarizeDialog(QDialog):
 
         self._summary = ""
         self._loaded_file = None
-        self._output.setMarkdown("")
+        self._set_markdown("")
         self._summarize_btn.setEnabled(False)
         self._type_combo.setEnabled(False)
 
@@ -253,7 +289,7 @@ class SummarizeDialog(QDialog):
     def _on_summary_ready(self, summary: str) -> None:
         """Display the received summary, auto-save it, and stop the timer."""
         self._summary = summary
-        self._output.setMarkdown(summary)
+        self._set_markdown(summary)
         self._auto_save_summary()
         self._summarize_btn.setEnabled(True)
         self._type_combo.setEnabled(True)
@@ -266,7 +302,7 @@ class SummarizeDialog(QDialog):
         # must not discard a loaded or previously generated summary.
         self._summary = self._previous_summary
         self._loaded_file = self._previous_loaded_file
-        self._output.setMarkdown(self._summary)
+        self._set_markdown(self._summary)
         self._summarize_btn.setEnabled(True)
         self._type_combo.setEnabled(True)
         self._stop_elapsed_timer()
