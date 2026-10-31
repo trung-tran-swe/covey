@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 
 class RenameSpeakerDialog(QDialog):
-    """Dialog for renaming a speaker label — defaults to this segment only."""
+    """Dialog for renaming a speaker label — defaults to all of that speaker's segments."""
 
     def __init__(
         self,
@@ -46,9 +46,8 @@ class RenameSpeakerDialog(QDialog):
         self._name_combo.setInsertPolicy(QComboBox.NoInsert)
         layout.addWidget(self._name_combo)
 
-        # Optional: apply to all instances
-        self._all_checkbox = QCheckBox("Apply to all instances of this speaker")
-        self._all_checkbox.setChecked(False)
+        self._all_checkbox = QCheckBox("Apply to all segments with this speaker name")
+        self._all_checkbox.setChecked(True)
         layout.addWidget(self._all_checkbox)
 
         # Buttons

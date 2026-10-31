@@ -46,21 +46,30 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: Settings):
         super().__init__()
         self.settings = settings
-        self.current_result: TranscriptionResult | None = None
+        self._transcription: TranscriptionResult | None = None
         self._summarize_dialog: SummarizeDialog | None = None
 
+        # Transcription pipeline 
         self._worker: PipelineWorker | None = None
         self._worker_thread: QThread | None = None
+
+        # Playing audio from self._audio_path
         self._audio_player = AudioPlayer(self)
         self._audio_player.playback_finished.connect(self._on_playback_finished)
+        # Whether audio playback is currently in progress.
         self._playing = False
 
-        self._file_path: str | None = None
+        # Path to the audio file currently loaded in the window.
+        self._audio_path: str | None = None
+        # Path to the saved transcript associated with the loaded audio file,
+        # if one has been written to disk (used for reloading and saving edits).
         self._transcription_path: str | None = None
 
+        # UI widgets
         self._speaker_label: QLabel | None = None
         self._speaker_combo: QComboBox | None = None
 
+        # Timer for polling the audio playback position.
         self._playback_poll_timer = QTimer(self)
         self._playback_poll_timer.setInterval(200)
         self._playback_poll_timer.timeout.connect(self._poll_playback_position)
@@ -206,7 +215,7 @@ class MainWindow(QMainWindow):
             return
 
         path = Path(file_path)
-        if self._paths_equal(path, self._file_path):
+        if self._paths_equal(path, self._audio_path):
             return  # already open
 
         # Close the current transcription (if any), then open the new audio.
@@ -354,7 +363,7 @@ class MainWindow(QMainWindow):
     def _apply_transcription(self, path: Path, result: TranscriptionResult) -> None:
         """Make *result* the current transcript and show it in the view."""
         self._stop_playback()
-        self.current_result = result
+        self._transcription = result
         self._transcription_path = str(path)
         self._transcript_view.load_result(result)
         self._update_action_states()
@@ -371,7 +380,7 @@ class MainWindow(QMainWindow):
     def _close_transcription(self) -> None:
         """Discard the currently loaded transcription, if any."""
         self._stop_playback()
-        self.current_result = None
+        self._transcription = None
         self._transcription_path = None
         self._transcript_view.clear()
         self._update_action_states()
@@ -383,7 +392,7 @@ class MainWindow(QMainWindow):
     def _open_audio(self, path: Path) -> None:
         """Open *path* as the current audio file."""
         self._stop_playback()
-        self._file_path = str(path)
+        self._audio_path = str(path)
         self._file_name_label.setText(path.name)
         self._file_name_label.setToolTip(str(path))
         self._file_name_label.setVisible(True)
@@ -393,7 +402,7 @@ class MainWindow(QMainWindow):
     def _close_audio(self) -> None:
         """Discard the currently opened audio file, if any."""
         self._stop_playback()
-        self._file_path = None
+        self._audio_path = None
         self._file_name_label.setVisible(False)
         self._update_action_states()
 
@@ -409,7 +418,7 @@ class MainWindow(QMainWindow):
         """
         playing = self._playing
         processing = self._worker_thread is not None and self._worker_thread.isRunning()
-        has_result = self.current_result is not None
+        has_result = self._transcription is not None
         locked = self._summarize_dialog is not None  # True while the summarize dialog is open
         busy = playing or processing or locked
 
@@ -422,7 +431,7 @@ class MainWindow(QMainWindow):
             busy,
         )
 
-        self._start_btn.setEnabled(self._file_path is not None and not busy)
+        self._start_btn.setEnabled(self._audio_path is not None and not busy)
         self._stop_btn.setEnabled(playing or processing)
 
         self._open_action.setEnabled(not playing and not locked)
@@ -456,7 +465,7 @@ class MainWindow(QMainWindow):
 
         Falls back to the home directory when no file is open yet.
         """
-        for path in (self._file_path, self._transcription_path):
+        for path in (self._audio_path, self._transcription_path):
             if path:
                 return Path(path).parent
         return Path.home()
@@ -467,34 +476,38 @@ class MainWindow(QMainWindow):
         The file shares the recording's name (stem) and folder, using the
         ``.covey`` JSON extension. Returns ``None`` when no audio is open.
         """
-        if not self._file_path:
+        if not self._audio_path:
             return None
-        return Path(self._file_path).with_suffix(f".{JsonFormatter().file_extension()}")
+        return Path(self._audio_path).with_suffix(f".{JsonFormatter().file_extension()}")
 
-    def _export_default_name(self, ext: str) -> str:
-        """Default export file name — the current file's stem with *ext*.
+    def _transcription_save_path(self) -> Path | None:
+        """Path the current result is synchronized to.
 
-        Falls back to the transcription's stem, then to ``transcript``.
+        A loaded transcription file is the source of truth, so edits are
+        written back to it. Only when no transcription is loaded (a fresh
+        transcription) does this fall back to the default ``.covey`` sibling
+        of the open audio.
         """
-        for path in (self._file_path, self._transcription_path):
-            if path:
-                return f"{Path(path).stem}.{ext}"
-        return f"transcript.{ext}"
+        if self._transcription_path:
+            return Path(self._transcription_path)
+        return self._default_transcription_path()
 
     def _save_transcription(self) -> Path | None:
-        """Persist the current result to its default transcription file.
+        """Synchronize the current result to its transcription file.
 
-        Called automatically once a transcription finishes so the result is
-        saved next to the recording without prompting. Returns the written
-        path, or ``None`` when there is nothing to save or the write fails.
+        Writes to the loaded ``.covey`` file when one is open (so speaker
+        renames and finished transcriptions stay in sync with the file the
+        user is working on), otherwise to the default file next to the
+        recording. Returns the written path, or ``None`` when there is
+        nothing to save or the write fails.
         """
-        if self.current_result is None:
+        if self._transcription is None:
             return None
-        path = self._default_transcription_path()
+        path = self._transcription_save_path()
         if path is None:
             return None
         try:
-            path.write_text(JsonFormatter().format(self.current_result), encoding="utf-8")
+            path.write_text(JsonFormatter().format(self._transcription), encoding="utf-8")
         except OSError as e:
             QMessageBox.critical(self, "Save Error", f"Could not save transcription: {e}")
             return None
@@ -507,7 +520,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _on_start(self) -> None:
-        if not self._file_path:
+        if not self._audio_path:
             QMessageBox.warning(self, "No File", "Please select an audio file first.")
             return
 
@@ -534,7 +547,7 @@ class MainWindow(QMainWindow):
         # Create signals and worker
         signals = PipelineSignals()
         self._worker = PipelineWorker(
-            audio_file=self._file_path,
+            audio_file=self._audio_path,
             settings=self.settings,
             signals=signals,
         )
@@ -599,7 +612,7 @@ class MainWindow(QMainWindow):
         self._status_bar.showMessage(f"{label} — {pct}%")
 
     def _on_result_ready(self, result: TranscriptionResult) -> None:
-        self.current_result = result
+        self._transcription = result
         self._transcript_view.load_result(result)
         speakeers_info = f"{result.num_speakers or 0} speakers, " if result.num_speakers else ""
         note = " (no speaker labels)" if self._diarization_skipped else ""
@@ -639,7 +652,7 @@ class MainWindow(QMainWindow):
 
     def _on_segment_clicked(self, index: int) -> None:
         """Play audio from the clicked segment's timestamp."""
-        if not self._file_path:
+        if not self._audio_path:
             return
         seg = self._transcript_view.get_segment(index)
         if seg is None:
@@ -677,7 +690,7 @@ class MainWindow(QMainWindow):
         # Collect other distinct speaker names (excluding the clicked one)
         other_speakers = {
             s.speaker
-            for s in self.current_result.segments
+            for s in self._transcription.segments
             if s.speaker and s.speaker != seg.speaker
         }
 
@@ -687,15 +700,25 @@ class MainWindow(QMainWindow):
             if not new_name:
                 return
             scope = dialog.scope()
+            renamed = 0
             if scope == "all":
                 old_name = seg.speaker
-                for s in self.current_result.segments:
+                for s in self._transcription.segments:
                     if s.speaker == old_name:
                         s.speaker = new_name
+                        renamed += 1
             else:
                 seg.speaker = new_name
+                renamed = 1
             self._transcript_view.refresh()
             self._refresh_speaker_combo()
+
+            # Keep the loaded .covey file in sync with the renamed result.
+            saved = self._save_transcription()
+            message = f"Renamed {renamed} segment(s) to {new_name}"
+            if saved is not None:
+                message += f"  |  Saved to {saved.name}"
+            self._status_bar.showMessage(message)
 
     def _on_speaker_filter_changed(self, text: str) -> None:
         """Filter transcript view to show only the selected speaker."""
@@ -722,37 +745,6 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage(self._segment_status_text(seg))
 
     # ------------------------------------------------------------------
-    # Slots — export
-    # ------------------------------------------------------------------
-
-    def _on_export(self) -> None:
-        """Export the current transcription as a .covey JSON file."""
-        if self.current_result is None:
-            return
-
-        default_name = self._export_default_name(JsonFormatter().file_extension())
-        file_path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Transcript",
-            str(self._current_folder() / default_name),
-            "Covey Transcripts (*.covey)",
-        )
-        if not file_path:
-            return
-
-        path = Path(file_path)
-        if path.suffix.lower() != ".covey":
-            path = path.with_suffix(".covey")
-
-        try:
-            path.write_text(JsonFormatter().format(self.current_result), encoding="utf-8")
-        except OSError as exc:
-            QMessageBox.critical(self, "Export Error", f"Could not save file: {exc}")
-            return
-
-        self._status_bar.showMessage(f"Exported to {path}")
-
-    # ------------------------------------------------------------------
     # Slots — summarization
     # ------------------------------------------------------------------
 
@@ -763,7 +755,7 @@ class MainWindow(QMainWindow):
         usable, but the actions that must not run while summarizing — Start
         and Open/Import/Summarize — are disabled until it closes.
         """
-        if self.current_result is None:
+        if self._transcription is None:
             return
 
         # Reuse the already-open dialog instead of stacking duplicates.
@@ -772,9 +764,9 @@ class MainWindow(QMainWindow):
             self._summarize_dialog.activateWindow()
             return
 
-        transcript = TxtFormatter().format(self.current_result)
+        transcript = TxtFormatter().format(self._transcription)
         # Summary files are named after the audio (or transcript) file.
-        base_path = self._file_path or self._transcription_path
+        base_path = self._audio_path or self._transcription_path
         dialog = SummarizeDialog(self.settings, transcript, self, base_path=base_path)
         dialog.finished.connect(self._on_summarize_dialog_finished)
         self._summarize_dialog = dialog
@@ -851,7 +843,7 @@ class MainWindow(QMainWindow):
         if self._speaker_combo is None or self._speaker_label is None:
             return
 
-        result = self.current_result
+        result = self._transcription
         has_diarization = (
             result is not None and result.segments and any(s.speaker for s in result.segments)
         )
