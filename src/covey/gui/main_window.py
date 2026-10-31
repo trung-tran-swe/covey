@@ -229,9 +229,10 @@ class MainWindow(QMainWindow):
     def _on_import(self) -> None:
         """Import a .covey or .txt transcript and its matching audio, if any.
 
-        Importing a .txt transcript also creates a .covey sibling in the same
-        folder.  If that .covey already exists it is left untouched and the
-        imported data is kept in memory only.
+        A .txt transcript is parsed into memory, written (or overwritten) to
+        its .covey sibling, and the .covey path is used from then on.  The
+        already-parsed result is handed to the loader so the freshly written
+        .covey file does not need to be read back.
         """
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -246,55 +247,69 @@ class MainWindow(QMainWindow):
         if self._paths_equal(path, self._transcription_path):
             return  # already open
 
-        covey_path = path.with_suffix(f".{JsonFormatter().file_extension()}")
-        covey_existed = covey_path.exists()
+        # Same stem and folder, so this applies to both .txt and .covey.
+        audio_sibling = find_sibling(path, AUDIO_EXTENSIONS)
 
-        # Parse first so a broken file doesn't disturb the current session.
-        result = self._load_transcription(path)
-        if result is None:
+        result: TranscriptionResult | None = None
+        transcription_path = path
+        if path.suffix.lower() == ".txt":
+            # Parse first so a broken file doesn't disturb the current session.
+            result = self._parse_transcription(path)
+            if result is None:
+                return
+
+            if audio_sibling is not None:
+                result.audio_file = str(audio_sibling)
+
+            written = self._write_covey_for_txt(path, result)
+            if written is None:
+                target = path.with_suffix(f".{JsonFormatter().file_extension()}")
+                self._status_bar.showMessage(f"Import failed: could not write {target.name}")
+                return
+            transcription_path = written
+
+        # Reuse the in-memory result if we have one; otherwise parse the file.
+        loaded = self._load_transcription(transcription_path, result)
+        if loaded is None:
+            self._status_bar.showMessage(f"Import failed: could not load {transcription_path.name}")
             return
 
-        # Close the current audio (if any), then look for a matching audio file.
+        # Close the current audio (if any), then open the matching audio file.
         self._close_audio()
-        sibling = find_sibling(path, AUDIO_EXTENSIONS)
-        if sibling is not None:
-            self._open_audio(sibling)
+        if audio_sibling is not None:
+            self._open_audio(audio_sibling)
 
-        message = f"Imported {len(result.segments)} segment(s) from {path.name}"
-        if sibling is not None:
-            message += f"  |  Audio: {sibling.name}"
+        message = f"Imported {len(loaded.segments)} segment(s) from {path.name}"
+        if audio_sibling is not None:
+            message += f"  |  Audio: {audio_sibling.name}"
         else:
             message += "  (no matching audio file)"
-        if path.suffix.lower() == ".txt" and not covey_existed and covey_path.exists():
-            # covey_path is created in _load_transcription()
-            message += f"  |  Saved to {covey_path.name}"
+        if path.suffix.lower() == ".txt":
+            message += f"  |  Saved to {transcription_path.name}"
         self._status_bar.showMessage(message)
 
-    def _load_transcription(self, path: Path) -> TranscriptionResult | None:
-        """Parse and display *path* as the current transcription.
+    def _load_transcription(
+        self,
+        path: Path,
+        result: TranscriptionResult | None = None
+    ) -> TranscriptionResult | None:
+        """Make the transcript at *path* the current one and display it.
 
-        Returns the loaded result on success; on failure reports the error and
-        returns ``None`` without disturbing the current session.  For .txt
-        files a .covey sibling is created unless one already exists.
+        *result* may be supplied when the file contents were already parsed
+        (e.g. a .txt import that just wrote its .covey sibling); otherwise
+        *path* is parsed.  Returns the result on success and ``None`` on
+        failure, leaving the current session untouched.
         """
-        result = self._parse_transcription(path)
         if result is None:
-            return None
-
-        if path.suffix.lower() == ".txt":
-            sibling = find_sibling(path, AUDIO_EXTENSIONS)
-            if sibling is not None:
-                result.audio_file = str(sibling)
-            self._write_covey_for_txt(path, result)
+            result = self._parse_transcription(path)
+            if result is None:
+                return None
 
         self._apply_transcription(path, result)
         return result
 
     def _parse_transcription(self, path: Path) -> TranscriptionResult | None:
         """Read and parse *path* without modifying the current session.
-
-        .txt failures are reported concisely in the status bar; .covey
-        failures keep the existing dialog-based error reporting.
         """
         suffix = path.suffix.lower()
         parsers = {
@@ -310,44 +325,30 @@ class MainWindow(QMainWindow):
             text = path.read_text(encoding="utf-8-sig")
             result = parser(text)
         except Exception as exc:
-            if suffix == ".txt":
-                self._status_bar.showMessage(
-                    f"Import failed: {self._concise_error(exc)}"
-                )
-            else:
-                QMessageBox.critical(self, "Import Error", f"Could not parse file: {exc}")
+            self._status_bar.showMessage(f"Import failed: {self._concise_error(exc)}")
             return None
 
         if not result.segments:
-            if suffix == ".txt":
-                self._status_bar.showMessage(
-                    f"Import failed: no transcript entries found"
-                )
-            else:
-                QMessageBox.warning(self, "Import", "No transcript segments found in file.")
+            self._status_bar.showMessage(f"Import failed: no transcript entries found")
             return None
 
         return result
 
     def _write_covey_for_txt(self, path: Path, result: TranscriptionResult) -> Path | None:
-        """Create the .covey sibling for an imported .txt transcript.
+        """Write *result* to the .covey sibling of an imported .txt transcript.
 
-        Returns the path only when a new file was written.  An existing
-        .covey is left untouched and ``None`` is returned so the caller keeps
-        working with the in-memory data.
+        The file is created when missing and overwritten when present, so the
+        .covey on disk always reflects the imported transcript.  Returns the
+        written path, or ``None`` when the write fails.
         """
         target = path.with_suffix(f".{JsonFormatter().file_extension()}")
-        if target.exists():
-            logger.info("Keeping existing %s for %s", target, path)
-            return None
-
         try:
             target.write_text(JsonFormatter().format(result), encoding="utf-8")
         except OSError as exc:
-            logger.warning("Could not create %s: %s", target, exc)
+            logger.warning("Could not write %s: %s", target, exc)
             return None
 
-        logger.info("Created %s from %s", target, path)
+        logger.info("Wrote %s from %s", target, path)
         return target
 
     def _apply_transcription(self, path: Path, result: TranscriptionResult) -> None:
@@ -852,7 +853,7 @@ class MainWindow(QMainWindow):
 
         result = self.current_result
         has_diarization = (
-                result is not None and result.segments and any(s.speaker for s in result.segments)
+            result is not None and result.segments and any(s.speaker for s in result.segments)
         )
 
         if not has_diarization:
