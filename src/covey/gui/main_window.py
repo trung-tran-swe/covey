@@ -26,7 +26,7 @@ from covey.core.dataclasses import SegmentData, TranscriptionResult
 from covey.core.pipeline import PipelineSignals, PipelineWorker
 from covey.core.timestamps import format_timestamp
 from covey.formatters.json import JsonFormatter
-from covey.formatters.text import TxtFormatter
+from covey.formatters.text import TxtFormatter, parse_transcript_txt
 from covey.gui.file_association import (
     AUDIO_EXTENSIONS,
     TRANSCRIPT_EXTENSIONS,
@@ -227,12 +227,17 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage(f"Selected: {path.name} (no matching transcript)")
 
     def _on_import(self) -> None:
-        """Import a transcript file (.covey) and its matching audio, if any."""
+        """Import a .covey or .txt transcript and its matching audio, if any.
+
+        Importing a .txt transcript also creates a .covey sibling in the same
+        folder.  If that .covey already exists it is left untouched and the
+        imported data is kept in memory only.
+        """
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Import Transcript",
             str(self._current_folder()),
-            "Transcript Files (*.covey);;All Files (*)",
+            "Covey Transcripts (*.covey);;Text Transcripts (*.txt)",
         )
         if not file_path:
             return
@@ -240,6 +245,9 @@ class MainWindow(QMainWindow):
         path = Path(file_path)
         if self._paths_equal(path, self._transcription_path):
             return  # already open
+
+        covey_path = path.with_suffix(f".{JsonFormatter().file_extension()}")
+        covey_existed = covey_path.exists()
 
         # Parse first so a broken file doesn't disturb the current session.
         result = self._load_transcription(path)
@@ -251,52 +259,113 @@ class MainWindow(QMainWindow):
         sibling = find_sibling(path, AUDIO_EXTENSIONS)
         if sibling is not None:
             self._open_audio(sibling)
-            self._status_bar.showMessage(
-                f"Imported {len(result.segments)} segment(s) from {path.name}"
-                f"  |  Audio: {sibling.name}"
-            )
+
+        message = f"Imported {len(result.segments)} segment(s) from {path.name}"
+        if sibling is not None:
+            message += f"  |  Audio: {sibling.name}"
         else:
-            self._status_bar.showMessage(
-                f"Imported {len(result.segments)} segment(s) from {path.name}"
-                "  (no matching audio file)"
-            )
+            message += "  (no matching audio file)"
+        if path.suffix.lower() == ".txt" and not covey_existed and covey_path.exists():
+            # covey_path is created in _load_transcription()
+            message += f"  |  Saved to {covey_path.name}"
+        self._status_bar.showMessage(message)
 
     def _load_transcription(self, path: Path) -> TranscriptionResult | None:
         """Parse and display *path* as the current transcription.
 
-        Returns the loaded result on success; on failure shows an error and
-        returns ``None``.
+        Returns the loaded result on success; on failure reports the error and
+        returns ``None`` without disturbing the current session.  For .txt
+        files a .covey sibling is created unless one already exists.
         """
-        name = path.name.lower()
+        result = self._parse_transcription(path)
+        if result is None:
+            return None
+
+        if path.suffix.lower() == ".txt":
+            sibling = find_sibling(path, AUDIO_EXTENSIONS)
+            if sibling is not None:
+                result.audio_file = str(sibling)
+            self._write_covey_for_txt(path, result)
+
+        self._apply_transcription(path, result)
+        return result
+
+    def _parse_transcription(self, path: Path) -> TranscriptionResult | None:
+        """Read and parse *path* without modifying the current session.
+
+        .txt failures are reported concisely in the status bar; .covey
+        failures keep the existing dialog-based error reporting.
+        """
+        suffix = path.suffix.lower()
         parsers = {
             ".covey": JsonFormatter.parse,
+            ".txt": parse_transcript_txt,
         }
-        parser = next((p for ext, p in parsers.items() if name.endswith(ext)), None)
+        parser = parsers.get(suffix)
         if parser is None:
-            QMessageBox.warning(
-                self,
-                "Unsupported Format",
-                f"Cannot import '{path.suffix}' files. Supported: .covey",
-            )
+            self._status_bar.showMessage(f"Import failed: unsupported file type '{path.suffix}'")
             return None
 
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")
             result = parser(text)
-        except Exception as e:
-            QMessageBox.critical(self, "Import Error", f"Could not parse file: {e}")
+        except Exception as exc:
+            if suffix == ".txt":
+                self._status_bar.showMessage(
+                    f"Import failed: {self._concise_error(exc)}"
+                )
+            else:
+                QMessageBox.critical(self, "Import Error", f"Could not parse file: {exc}")
             return None
 
         if not result.segments:
-            QMessageBox.warning(self, "Import", "No transcript segments found in file.")
+            if suffix == ".txt":
+                self._status_bar.showMessage(
+                    f"Import failed: no transcript entries found"
+                )
+            else:
+                QMessageBox.warning(self, "Import", "No transcript segments found in file.")
             return None
 
+        return result
+
+    def _write_covey_for_txt(self, path: Path, result: TranscriptionResult) -> Path | None:
+        """Create the .covey sibling for an imported .txt transcript.
+
+        Returns the path only when a new file was written.  An existing
+        .covey is left untouched and ``None`` is returned so the caller keeps
+        working with the in-memory data.
+        """
+        target = path.with_suffix(f".{JsonFormatter().file_extension()}")
+        if target.exists():
+            logger.info("Keeping existing %s for %s", target, path)
+            return None
+
+        try:
+            target.write_text(JsonFormatter().format(result), encoding="utf-8")
+        except OSError as exc:
+            logger.warning("Could not create %s: %s", target, exc)
+            return None
+
+        logger.info("Created %s from %s", target, path)
+        return target
+
+    def _apply_transcription(self, path: Path, result: TranscriptionResult) -> None:
+        """Make *result* the current transcript and show it in the view."""
+        self._stop_playback()
         self.current_result = result
         self._transcription_path = str(path)
         self._transcript_view.load_result(result)
         self._update_action_states()
         self._refresh_speaker_combo()
-        return result
+
+    @staticmethod
+    def _concise_error(exc: Exception) -> str:
+        """One-line, bounded description of an import error for the status bar."""
+        message = " ".join(str(exc).splitlines()).strip() or exc.__class__.__name__
+        if len(message) > 120:
+            message = f"{message[:117]}..."
+        return message
 
     def _close_transcription(self) -> None:
         """Discard the currently loaded transcription, if any."""
@@ -400,6 +469,16 @@ class MainWindow(QMainWindow):
         if not self._file_path:
             return None
         return Path(self._file_path).with_suffix(f".{JsonFormatter().file_extension()}")
+
+    def _export_default_name(self, ext: str) -> str:
+        """Default export file name — the current file's stem with *ext*.
+
+        Falls back to the transcription's stem, then to ``transcript``.
+        """
+        for path in (self._file_path, self._transcription_path):
+            if path:
+                return f"{Path(path).stem}.{ext}"
+        return f"transcript.{ext}"
 
     def _save_transcription(self) -> Path | None:
         """Persist the current result to its default transcription file.
@@ -642,6 +721,37 @@ class MainWindow(QMainWindow):
             self._status_bar.showMessage(self._segment_status_text(seg))
 
     # ------------------------------------------------------------------
+    # Slots — export
+    # ------------------------------------------------------------------
+
+    def _on_export(self) -> None:
+        """Export the current transcription as a .covey JSON file."""
+        if self.current_result is None:
+            return
+
+        default_name = self._export_default_name(JsonFormatter().file_extension())
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Transcript",
+            str(self._current_folder() / default_name),
+            "Covey Transcripts (*.covey)",
+        )
+        if not file_path:
+            return
+
+        path = Path(file_path)
+        if path.suffix.lower() != ".covey":
+            path = path.with_suffix(".covey")
+
+        try:
+            path.write_text(JsonFormatter().format(self.current_result), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "Export Error", f"Could not save file: {exc}")
+            return
+
+        self._status_bar.showMessage(f"Exported to {path}")
+
+    # ------------------------------------------------------------------
     # Slots — summarization
     # ------------------------------------------------------------------
 
@@ -742,7 +852,7 @@ class MainWindow(QMainWindow):
 
         result = self.current_result
         has_diarization = (
-            result is not None and result.segments and any(s.speaker for s in result.segments)
+                result is not None and result.segments and any(s.speaker for s in result.segments)
         )
 
         if not has_diarization:

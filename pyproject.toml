@@ -44,7 +44,7 @@ covey = "covey.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-covey = ["gui/*.qss"]
+covey = ["gui/*.qss", "gui/*.ui", "gui/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

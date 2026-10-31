@@ -31,3 +31,7 @@ class DiarizationError(ModelError):
 
 class FormatError(CoveyError):
     """Output formatting error."""
+
+
+class TranscriptFormatError(CoveyError, ValueError):
+    """A text transcript does not match the expected ``Speaker (mm:ss)`` format."""
