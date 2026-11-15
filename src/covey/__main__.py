@@ -44,7 +44,8 @@ def main() -> None:
     if sys.platform.startswith("linux"):
         os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
-    # 1. Load settings (also loads .env from current working directory)
+    # 1. Load settings (also loads .env from the current working directory,
+    #    creating it from .env.example when missing)
     from covey.config.logging_setup import configure_logging
     from covey.config.settings import Settings
 

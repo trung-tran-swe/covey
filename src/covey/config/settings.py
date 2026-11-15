@@ -1,7 +1,7 @@
 """Application settings — loaded from config.toml and environment.
 
 This module owns the :class:`Settings` dataclass along with the helpers and
-defaults it needs: config-file discovery, ``.env`` loading, ``COVEY_*``
+defaults it needs: config-file discovery, ``.env`` creation and loading, ``COVEY_*``
 environment overrides and the token-persistence helpers.
 
 :class:`Settings` is a :class:`~PySide6.QtCore.QObject` so it can expose an
@@ -66,12 +66,46 @@ def _find_config() -> Path:
     raise ConfigError("config.toml not found. Place it in the current working directory.")
 
 
+# Fallback contents for an auto-created .env. The values stay blank so the file
+# never looks like it holds a usable credential.
+_DEFAULT_ENV_CONTENT = "COVEY_HF_TOKEN=\nCOVEY_LLM_API_KEY=\n"
+
+
+def _ensure_env_file() -> Path:
+    """Create .env from .env.example when it is missing.
+
+    Returns the path to the .env file. Creation is best-effort: a missing
+    template or a read-only working directory must not prevent startup.
+    """
+    env_path = Path.cwd() / ".env"
+    if env_path.is_file():
+        return env_path
+
+    example_path = Path.cwd() / ".env.example"
+    try:
+        content = (
+            example_path.read_text(encoding="utf-8")
+            if example_path.is_file()
+            else _DEFAULT_ENV_CONTENT
+        )
+    except (OSError, UnicodeError):
+        content = _DEFAULT_ENV_CONTENT
+
+    try:
+        # "x" avoids clobbering a file another process may have just created.
+        with env_path.open("x", encoding="utf-8") as env_file:
+            env_file.write(content)
+    except OSError:
+        pass
+    return env_path
+
+
 def _load_dotenv() -> None:
-    """Load .env file from the current working directory, if python-dotenv is available."""
+    """Load .env from the current working directory, creating it if needed."""
+    env_path = _ensure_env_file()
     try:
         from dotenv import load_dotenv as _load
 
-        env_path = Path.cwd() / ".env"
         _load(dotenv_path=env_path, override=False)
     except ImportError:
         pass
@@ -160,11 +194,13 @@ class Settings(QObject):
     def load(cls) -> Settings:
         """Load settings from config.toml, overriding with COVEY_* env vars.
 
-        Returns a Settings instance. Raises ConfigError on validation failure.
+        Ensures .env exists (creating it from .env.example when missing) before
+        environment overrides are read. Returns a Settings instance. Raises
+        ConfigError on validation failure.
         """
+        config_path = _find_config()
         _load_dotenv()
 
-        config_path = _find_config()
         with open(config_path, "rb") as f:
             raw = tomllib.load(f)
 

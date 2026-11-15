@@ -67,8 +67,8 @@ if [ ! -f "$SCRIPT_DIR/config.toml" ]; then
     die "config.toml not found in $SCRIPT_DIR — the app cannot start without it."
 fi
 if [ ! -f "$SCRIPT_DIR/.env" ]; then
-    warn ".env not found in $SCRIPT_DIR — speaker diarization and LLM summarization will be unavailable.
-  Copy .env.example to .env and set COVEY_HF_TOKEN and COVEY_LLM_API_KEY."
+    warn ".env not found in $SCRIPT_DIR — the app will create it from .env.example at startup.
+  Set COVEY_HF_TOKEN and COVEY_LLM_API_KEY in .env to enable speaker diarization and LLM summarization."
 fi
 
 
