@@ -170,6 +170,7 @@ Notes:
 
 [![Paypal](https://img.shields.io/badge/paypal-ttran7977-yellow?style=social&logo=paypal)](https://www.paypal.com/paypalme/ttran7977)
 
+
 ## License
 
 Covey may be used free of charge, as-is, for personal, non-commercial purposes. No other rights are granted, and the software may not be redistributed, sublicensed, or sold without prior written permission.
